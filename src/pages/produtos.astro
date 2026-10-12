@@ -26,12 +26,30 @@ import { products, categories } from '../data/products.js';
       <ul class="grid">
         {products.map((p) => (
           <li class="card" data-cat={p.cat} data-text={`${p.name} ${p.tag} ${p.cat} ${p.specs.join(' ')} ${p.desc}`.toLowerCase()}>
-            <div class="thumb">
-              <img src={`/img/${p.img}`} alt={`${p.name}: application reference`} style={`object-position:${p.pos}`} loading="lazy" />
+            <div class="thumb" data-carousel>
+              <div class="carousel-slides">
+                <img
+                  src={`/img/${p.img}`}
+                  alt={`${p.name}: application reference`}
+                  style={`object-position:${p.pos}`}
+                  class="slide-img slide-ambient active"
+                  loading="lazy"
+                />
+                <img
+                  src={`/img/products/${p.productImg}`}
+                  alt={`${p.name}: LEDYi product`}
+                  class="slide-img slide-product"
+                  loading="lazy"
+                />
+              </div>
               <span class="tag">{p.tag}</span>
+              <span class="thumb-badge">Space</span>
+              <div class="carousel-indicators" aria-label="Image gallery indicators">
+                <button type="button" class="dot active" aria-label="View room space"></button>
+                <button type="button" class="dot" aria-label="View product"></button>
+              </div>
             </div>
             <div class="card-body">
-              <p class="muted small">{p.cat}</p>
               <h3>{p.name}</h3>
               <ul class="specs">{p.specs.map((s) => <li>{s}</li>)}</ul>
               <details>

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://qls.com.au/sitemap.xml

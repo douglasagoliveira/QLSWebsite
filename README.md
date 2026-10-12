@@ -15,7 +15,16 @@ Both forms (home and contact) share `src/components/QuoteForm.astro` and post fr
 With no endpoint set, submitting opens the visitor's email app with the request pre-filled, addressed to `PUBLIC_CONTACT_EMAIL`.
 Each submission includes name, email, phone, project details, the products added to the quote list and the page it was sent from. A hidden honeypot field filters basic spam bots.
 
-## Structure
-- Pages: `src/pages/` (index, produtos, sobre, contato). Products live in `src/data/products.js`.
-- Images in `public/img` (taken from the brand presentation; replace with final photography).
-- Technical figures (CRI 95+, 2700–6500K, 0–100%, 12 mm) are placeholders: confirm against real spec sheets.
+## Structure & Navigation
+- **Pages** in `src/pages/`:
+  - `/` (`index.astro`): Home with brand manifesto, scrollytelling, collection preview, 3-step process, performance metrics, and quote form.
+  - `/produtos` (`produtos.astro`): Full 12-product collection with dual-image ambient + studio carousels, category filtering, search, and quote drawer.
+  - `/sobre` (`sobre.astro`): Brand story, symbol geometry, and 8 architectural principles.
+  - `/contato` (`contato.astro`): Direct contact details and quote form.
+- **Sitemap & SEO**:
+  - `public/sitemap.xml`: Canonical XML sitemap indexing all 4 live routes.
+  - `public/robots.txt`: Search crawler directives pointing to `https://qls.com.au/sitemap.xml`.
+- **Products**: `src/data/products.js` (12 products mapped with technical specs and LEDYi product photography).
+- **Images**: `public/img` and `public/img/products/`.
+- **Design System**: Comprehensive tokens, layout, and component rules documented in `DESIGN.md`.
+

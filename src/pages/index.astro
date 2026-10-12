@@ -62,9 +62,28 @@ const features = [
       <ul class="grid">
         {featured.map((p) => (
           <li class="card reveal" data-cat={p.cat}>
-            <div class="thumb">
-              <img src={`/img/${p.img}`} alt={`${p.name}: application reference`} style={`object-position:${p.pos}`} loading="lazy" />
+            <div class="thumb" data-carousel>
+              <div class="carousel-slides">
+                <img
+                  src={`/img/${p.img}`}
+                  alt={`${p.name}: application reference`}
+                  style={`object-position:${p.pos}`}
+                  class="slide-img slide-ambient active"
+                  loading="lazy"
+                />
+                <img
+                  src={`/img/products/${p.productImg}`}
+                  alt={`${p.name}: LEDYi product`}
+                  class="slide-img slide-product"
+                  loading="lazy"
+                />
+              </div>
               <span class="tag">{p.tag}</span>
+              <span class="thumb-badge">Space</span>
+              <div class="carousel-indicators" aria-label="Image gallery indicators">
+                <button type="button" class="dot active" aria-label="View room space"></button>
+                <button type="button" class="dot" aria-label="View product"></button>
+              </div>
             </div>
             <div class="card-body">
               <h3>{p.name}</h3>
@@ -135,22 +154,6 @@ const features = [
         <div class="stat reveal"><strong data-count-to="95" data-suffix="+">0</strong><p>CRI: colours, textures and materials exactly as you chose them.</p></div>
         <div class="stat reveal"><strong>0–100%</strong><p>Smooth dimming for every hour of the day and every mood.</p></div>
         <div class="stat reveal"><strong data-count-to="12" data-suffix=" mm">0</strong><p>Profiles slim enough to disappear into the architecture.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section vision" id="projetos">
-    <div class="wrap">
-      <p class="eyebrow reveal">One space at a time</p>
-      <h2 class="h2 reveal">Luxury homes deserve carefully considered light</h2>
-      <div class="vision-grid">
-        <img class="reveal" src="/img/detail-suite.jpg" alt="Luxury master suite with integrated indirect lighting" loading="lazy" />
-        <div class="reveal">
-          <p class="eyebrow">We work with you</p>
-          <h2 class="h2">Every project is better with architects and designers involved</h2>
-          <p class="lead">We work with homeowners and retailers in Sydney. We bring the engineering, true colour and invisible integration. You bring the vision for the space.</p>
-          <a class="btn btn-light" href="#orcamento">Talk about my project</a>
-        </div>
       </div>
     </div>
   </section>

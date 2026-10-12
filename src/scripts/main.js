@@ -99,6 +99,60 @@ $$('[data-close-list]').forEach((b) => b.addEventListener('click', () => setDraw
 addEventListener('keydown', (e) => e.key === 'Escape' && setDrawer(false));
 sync();
 
+// product card carousel (rotates between ambient space photo and LEDYi product photo)
+function initCarousels() {
+  $$('[data-carousel]').forEach((car, idx) => {
+    const slides = $$('.slide-img', car);
+    const dots = $$('.carousel-indicators .dot', car);
+    const badge = $('.thumb-badge', car);
+    if (slides.length < 2) return;
+
+    let current = 0;
+    let timer = null;
+    let isHovered = false;
+
+    function goTo(index) {
+      current = index % slides.length;
+      slides.forEach((s, i) => s.classList.toggle('active', i === current));
+      dots.forEach((d, i) => d.classList.toggle('active', i === current));
+      if (badge) {
+        badge.textContent = current === 0 ? 'Space' : 'Product';
+      }
+    }
+
+    function startAuto() {
+      if (timer) clearInterval(timer);
+      timer = setInterval(() => {
+        if (!isHovered) {
+          goTo((current + 1) % slides.length);
+        }
+      }, 4200);
+    }
+
+    // Stagger start so cards do not all transition at the exact same millisecond
+    setTimeout(startAuto, 1600 + (idx % 6) * 650);
+
+    const card = car.closest('.card') || car;
+    card.addEventListener('mouseenter', () => { isHovered = true; });
+    card.addEventListener('mouseleave', () => { isHovered = false; });
+
+    dots.forEach((dot, i) => {
+      dot.addEventListener('click', (e) => {
+        e.stopPropagation();
+        goTo(i);
+        startAuto();
+      });
+    });
+
+    car.addEventListener('click', (e) => {
+      if (e.target.closest('.carousel-indicators') || e.target.closest('.tag')) return;
+      goTo((current + 1) % slides.length);
+      startAuto();
+    });
+  });
+}
+initCarousels();
+
 // quote forms: POST to PUBLIC_FORM_ENDPOINT (Formspree, Web3Forms, Getform...) or fall back to the visitor's email app
 const ENDPOINT = import.meta.env.PUBLIC_FORM_ENDPOINT;
 const ACCESS_KEY = import.meta.env.PUBLIC_FORM_ACCESS_KEY;
