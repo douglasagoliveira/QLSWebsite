@@ -1,0 +1,87 @@
+---
+interface Props {
+  variant?: 'horizontal' | 'vertical' | 'symbol' | 'wordmark';
+  color?: 'white' | 'black' | 'grey';
+  height?: number | string;
+  width?: number | string;
+  size?: number | string;
+  wordmark?: boolean;
+  alt?: string;
+  class?: string;
+  loading?: 'lazy' | 'eager';
+}
+
+const {
+  variant,
+  color = 'white',
+  height,
+  width,
+  size,
+  wordmark = true,
+  alt = 'QLS — Quantum Lighting Solutions',
+  class: className = '',
+  loading = 'eager',
+} = Astro.props;
+
+// Determine variant: supports backward compatibility with wordmark={false} -> symbol
+const effectiveVariant = variant ?? (wordmark === false ? 'symbol' : 'horizontal');
+
+// Capitalize color for asset filename (White, Black, Grey)
+const colorMap: Record<string, string> = {
+  white: 'White',
+  black: 'Black',
+  grey: 'Grey',
+  gray: 'Grey',
+};
+const colorKey = colorMap[color.toLowerCase()] ?? 'White';
+
+// Map to public assets
+let assetFile = `QLS-Logo-Horizontal-${colorKey}.png`;
+let naturalAspect = '3000 / 889';
+
+if (effectiveVariant === 'symbol') {
+  assetFile = `QLS-Symbol-${colorKey}.png`;
+  naturalAspect = '1817 / 1767';
+} else if (effectiveVariant === 'vertical') {
+  assetFile = `QLS-Logo-Vertical-${colorKey}.png`;
+  naturalAspect = '1932 / 1732';
+} else if (effectiveVariant === 'wordmark') {
+  assetFile = `QLS-Wordmark-${colorKey}.png`;
+  naturalAspect = '2824 / 1032';
+}
+
+// Compute dimensions
+const resolvedHeight = height ?? size ?? (effectiveVariant === 'symbol' ? 36 : 30);
+const heightVal = typeof resolvedHeight === 'number' ? `${resolvedHeight}px` : resolvedHeight;
+const widthVal = width ? (typeof width === 'number' ? `${width}px` : width) : 'auto';
+---
+
+<span class={`qls-logo-wrapper ${className}`} style={`--logo-height: ${heightVal}; --logo-width: ${widthVal}; --logo-aspect: ${naturalAspect};`}>
+  <img
+    src={`/${assetFile}`}
+    alt={alt}
+    class="qls-logo-img"
+    loading={loading}
+    decoding="async"
+  />
+</span>
+
+<style>
+  .qls-logo-wrapper {
+    display: inline-flex;
+    align-items: center;
+    line-height: 0;
+    vertical-align: middle;
+  }
+  .qls-logo-img {
+    height: var(--logo-height);
+    width: var(--logo-width);
+    aspect-ratio: var(--logo-aspect);
+    object-fit: contain;
+    display: block;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+  }
+  a:hover .qls-logo-img {
+    opacity: 0.92;
+  }
+</style>

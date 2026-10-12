@@ -1,0 +1,66 @@
+---
+import Base from '../layouts/Base.astro';
+import { products, categories } from '../data/products.js';
+---
+<Base title="Collection | QLS — Quantum Lighting Solutions" description="High-end strips, profiles, panels, downlights and control systems. Build your list and request a tailored quote.">
+  <section class="page-hero">
+    <div class="wrap">
+      <p class="eyebrow">The collection</p>
+      <h1 class="display">Light for every space.</h1>
+      <p class="lead">Choose your products, build your list and receive a single tailored quote. No checkout, no obligation.</p>
+    </div>
+  </section>
+
+  <section class="catalog">
+    <div class="wrap">
+      <div class="toolbar">
+        <label class="search"><span class="sr">Search products</span>
+          <input type="search" placeholder="Search: Seamless, IP67, dimmer…" data-search />
+        </label>
+        <div class="filters" role="group" aria-label="Filter by category">
+          {categories.map((c, i) => <button class={i === 0 ? 'on' : ''} data-filter={c}>{c}</button>)}
+        </div>
+      </div>
+      <p class="muted small count" aria-live="polite"><span data-result-count>{products.length}</span> products</p>
+
+      <ul class="grid">
+        {products.map((p) => (
+          <li class="card" data-cat={p.cat} data-text={`${p.name} ${p.tag} ${p.cat} ${p.specs.join(' ')} ${p.desc}`.toLowerCase()}>
+            <div class="thumb">
+              <img src={`/img/${p.img}`} alt={`${p.name}: application reference`} style={`object-position:${p.pos}`} loading="lazy" />
+              <span class="tag">{p.tag}</span>
+            </div>
+            <div class="card-body">
+              <p class="muted small">{p.cat}</p>
+              <h3>{p.name}</h3>
+              <ul class="specs">{p.specs.map((s) => <li>{s}</li>)}</ul>
+              <details>
+                <summary>View details</summary>
+                <p>{p.desc}</p>
+                <p class="small"><strong>Applications:</strong> {p.uses}</p>
+              </details>
+            </div>
+            <div class="card-foot">
+              <span class="price">Price on request</span>
+              <button class="btn add" data-add data-id={p.id} data-name={p.name}>Add to quote</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p class="empty muted" data-empty-results hidden>No products found. Try another term or category, or get in touch and we’ll create a bespoke solution.</p>
+    </div>
+  </section>
+
+  <section class="cta-band">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">Can’t find what you’re after?</p>
+        <h2 class="h2">We make it to measure.</h2>
+      </div>
+      <div class="band-actions">
+        <button class="btn" data-open-list>View my list <span class="badge" data-count>0</span></button>
+        <a class="btn btn-light" href="/#orcamento">Request a quote</a>
+      </div>
+    </div>
+  </section>
+</Base>

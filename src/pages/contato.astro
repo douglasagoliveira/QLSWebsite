@@ -1,0 +1,46 @@
+---
+import Base from '../layouts/Base.astro';
+import QuoteForm from '../components/QuoteForm.astro';
+const email = import.meta.env.PUBLIC_CONTACT_EMAIL || 'hello@yourdomain.com';
+const phone = import.meta.env.PUBLIC_CONTACT_PHONE || '+61 0 0000 0000';
+const faqs = [
+  ['Can I buy directly from the website?', 'No. Every project is sized up by our team, so we work with tailored quotes. You build your list and we send back a complete proposal.'],
+  ['Do you work with architects and retailers?', 'Yes. We work with homeowners, architects, interior designers and retailers. Let us know who you are in the form.'],
+  ['Do you make bespoke products?', 'Yes. Lengths, colour temperatures, finishes and profiles can be specified to suit the project (Bespoke).'],
+  ['How soon will I receive a quote?', 'We reply as quickly as possible once we’ve reviewed your list and the scope of the project. The more detail you send, the faster it goes.'],
+];
+---
+<Base title="Contact | QLS — Quantum Lighting Solutions" description="Get in touch with QLS and request a tailored quote for luxury lighting. We reply with a clear proposal and no obligation.">
+  <section class="page-hero">
+    <div class="wrap">
+      <p class="eyebrow">Contact</p>
+      <h1 class="display">Let’s sculpt the light<br />in your space.</h1>
+      <p class="lead">Tell us about your project. Our team will reply with a tailored quote, no obligation.</p>
+    </div>
+  </section>
+
+  <section class="section contact">
+    <div class="wrap contact-grid">
+      <QuoteForm detailed heading="Request a quote" class="card-form" />
+
+      <aside class="info reveal">
+        <div><h3>Email</h3><a href={`mailto:${email}`}>{email}</a></div>
+        <div><h3>Phone / WhatsApp</h3><a href={`tel:${phone.replace(/\s/g, '')}`}>{phone}</a></div>
+        <div><h3>Hours</h3><p class="muted">Sydney, Australia<br />Monday to Friday, business hours</p></div>
+        <div><h3>Social</h3><p class="links-inline"><a href="#">Instagram</a> · <a href="#">LinkedIn</a></p></div>
+        <a class="btn" href="/produtos">Explore the collection</a>
+      </aside>
+    </div>
+  </section>
+
+  <section class="section faq">
+    <div class="wrap faq-grid">
+      <div class="reveal"><p class="eyebrow">Frequently asked questions</p><h2 class="h2">Before you get in touch</h2></div>
+      <div class="reveal">
+        {faqs.map(([q, a]) => (
+          <details><summary>{q}</summary><p class="muted">{a}</p></details>
+        ))}
+      </div>
+    </div>
+  </section>
+</Base>

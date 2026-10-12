@@ -1,0 +1,38 @@
+---
+const { detailed = false, heading = '', class: cls = '' } = Astro.props;
+---
+<form class:list={['reveal', cls]} data-quote-form novalidate>
+  {heading && <h2 class="h3">{heading}</h2>}
+  <div class="two">
+    <label>Name<input name="name" required autocomplete="name" /></label>
+    <label>Email<input name="email" type="email" required autocomplete="email" /></label>
+  </div>
+  <div class="two">
+    <label>Phone<input name="phone" type="tel" autocomplete="tel" /></label>
+    {detailed ? (
+      <label>Who are you?
+        <select name="profile"><option>Homeowner</option><option>Architect / Designer</option><option>Retailer</option><option>Builder</option></select>
+      </label>
+    ) : (
+      <label>Project type
+        <select name="project_type"><option>Home</option><option>Penthouse</option><option>Store or showroom</option><option>I’m a retailer</option></select>
+      </label>
+    )}
+  </div>
+  {detailed && (
+    <div class="two">
+      <label>Project type
+        <select name="project_type"><option>Home</option><option>Penthouse</option><option>Store or showroom</option><option>Other</option></select>
+      </label>
+      <label>Preferred timeframe
+        <select name="timeframe"><option>No rush</option><option>Within 3 months</option><option>Within 30 days</option></select>
+      </label>
+    </div>
+  )}
+  <div class="listbox" data-form-list>Your list is empty. You can <a href="/produtos"><u>add products from the collection</u></a> or describe your project below.</div>
+  <label>About your project<textarea name="message" placeholder="Rooms, measurements, references…"></textarea></label>
+  <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+  <button class="btn btn-light block" type="submit">Request a quote</button>
+  <p class="ok" data-ok role="status" hidden></p>
+  <p class="err" data-err role="alert" hidden>Sorry, something went wrong sending your request. Please try again or email us directly.</p>
+</form>

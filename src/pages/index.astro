@@ -1,0 +1,169 @@
+---
+import Base from '../layouts/Base.astro';
+import Logo from '../components/Logo.astro';
+import QuoteForm from '../components/QuoteForm.astro';
+import { products } from '../data/products.js';
+
+const featured = products.slice(0, 6);
+const features = [
+  { k: 'Atmosphere', t: 'We don’t sell light. We sculpt spaces.', p: 'The right light turns a living room, a penthouse or a boutique into a place designed with care. Every product in the collection exists to create that feeling.', img: 'living.jpg' },
+  { k: 'Seamless', t: 'Invisibly integrated into the architecture', p: 'Recessed profiles and strips with no visible dots leave only the light on show. The engineering disappears; the space remains.', img: 'detail-suite.jpg' },
+  { k: 'Bespoke', t: 'Made to measure, from first sketch to finish', p: 'Lengths, colour temperatures and finishes specified with you and your architect. Nothing off the shelf.', img: 'detail-fire.jpg' },
+];
+---
+<Base title="QLS — Quantum Lighting Solutions | Luxury lighting" description="Luxury LED lighting for homes and high-end projects. Explore the collection, build your list and receive a tailored quote.">
+
+  <section class="hero">
+    <img class="hero-img" src="/img/living.jpg" alt="Sophisticated living room lit by warm LED lighting" fetchpriority="high" />
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">Luxury lighting · Sydney</p>
+        <h1 class="display">We don't sell light.<br />We sculpt it.</h1>
+        <p class="lead">High-end strips, profiles, panels and downlights for homes that deserve atmosphere. Build your list and receive a tailored quote.</p>
+        <div class="cta">
+          <a class="btn btn-light" href="/produtos">Explore the collection</a>
+          <a class="btn" href="#orcamento">Talk to a specialist</a>
+        </div>
+      </div>
+      <ul class="chips" aria-label="Technical highlights">
+        <li class="chip"><small>Colour temperature</small><strong>2700–6500K</strong></li>
+        <li class="chip"><small>Colour fidelity</small><strong>CRI 95+</strong></li>
+        <li class="chip"><small>Dimming</small><strong>0–100%</strong></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap features" id="atmosfera">
+      <div class="features-copy">
+        {features.map((f, i) => (
+          <div class={`item ${i === 0 ? 'on' : ''}`} data-feature={i}>
+            <p class="eyebrow">{f.k}</p>
+            <h2 class="h2">{f.t}</h2>
+            <p class="lead">{f.p}</p>
+          </div>
+        ))}
+      </div>
+      <div class="features-media">
+        {features.map((f, i) => <img class={i === 0 ? 'on' : ''} src={`/img/${f.img}`} alt="" loading="lazy" data-feature-img={i} />)}
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="colecao">
+    <div class="wrap">
+      <div class="cat-head reveal">
+        <div>
+          <p class="eyebrow">The collection</p>
+          <h2 class="h2">Take your time choosing.<br />Request a quote when you’re ready.</h2>
+        </div>
+        <a class="btn" href="/produtos">View full collection</a>
+      </div>
+      <ul class="grid">
+        {featured.map((p) => (
+          <li class="card reveal" data-cat={p.cat}>
+            <div class="thumb">
+              <img src={`/img/${p.img}`} alt={`${p.name}: application reference`} style={`object-position:${p.pos}`} loading="lazy" />
+              <span class="tag">{p.tag}</span>
+            </div>
+            <div class="card-body">
+              <h3>{p.name}</h3>
+              <ul class="specs">{p.specs.map((s) => <li>{s}</li>)}</ul>
+            </div>
+            <div class="card-foot">
+              <span class="price">Price on request</span>
+              <button class="btn add" data-add data-id={p.id} data-name={p.name}>Add to quote</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <section class="section steps-sec" id="como-funciona">
+    <div class="wrap">
+      <figure class="steps-visual reveal">
+        <img src="/img/process.jpg" alt="Living room with a warm LED cove above a fireplace" loading="lazy" />
+      </figure>
+      <div class="steps-top reveal">
+        <p class="eyebrow">How it works</p>
+        <h2 class="h2">A more elegant way to buy lighting</h2>
+        <p class="lead">No cart, no checkout. You choose the products and we work out the project: quantities, drivers, controls and installation. All in a single quote.</p>
+        <a class="btn btn-light" href="/produtos">Build my list</a>
+      </div>
+      <div class="steps">
+        <div>
+          <div class="step on" data-step="0">
+            <p class="n">Step 1</p><h3>Build your list</h3>
+            <h4>Browse at your own pace</h4><p>Browse the collection and add the products that suit your project, room by room.</p>
+          </div>
+          <div class="step" data-step="1">
+            <p class="n">Step 2</p><h3>We size it up</h3>
+            <h4>Precision engineering</h4><p>Our team reviews your list with you and your architect: lengths, colour temperature, dimming and integration.</p>
+          </div>
+          <div class="step" data-step="2">
+            <p class="n">Step 3</p><h3>Receive your quote</h3>
+            <h4>A clear, tailored proposal</h4><p>You receive pricing, lead times and a delivery schedule in one document, with no obligation.</p>
+          </div>
+        </div>
+        <div class="phone-wrap">
+          <div class="phone" aria-hidden="true"><div class="screen">
+            <div class="pane on" data-pane="0"><h5>My list</h5>
+              <div class="row"><span>Seamless LED Strip</span><span>Lounge</span></div>
+              <div class="row"><span>Dotless Profile</span><span>Master suite</span></div>
+              <div class="row"><span>Bespoke Downlight</span><span>Entry</span></div></div>
+            <div class="pane" data-pane="1"><h5>Sizing</h5>
+              <div class="row"><span>Lengths</span><span>Reviewed</span></div>
+              <div class="row"><span>Colour and dimmer</span><span>Confirmed</span></div>
+              <div class="bar-prog"><i style="width:72%"></i></div><p class="muted small">Technical review in progress</p></div>
+            <div class="pane" data-pane="2"><h5>Quote</h5>
+              <div class="row"><span>Tailored proposal</span><span>Ready</span></div>
+              <div class="row"><span>Lead time</span><span>Confirmed</span></div>
+              <div class="row"><span>Installation</span><span>Bookable</span></div></div>
+          </div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section risks" id="porque">
+    <img class="risks-bg" src="/img/suite.jpg" alt="" loading="lazy" />
+    <div class="wrap">
+      <p class="eyebrow reveal">Why QLS</p>
+      <h2 class="h2 reveal">Ordinary light hides the design</h2>
+      <div class="stats">
+        <div class="stat reveal"><strong data-count-to="95" data-suffix="+">0</strong><p>CRI: colours, textures and materials exactly as you chose them.</p></div>
+        <div class="stat reveal"><strong>0–100%</strong><p>Smooth dimming for every hour of the day and every mood.</p></div>
+        <div class="stat reveal"><strong data-count-to="12" data-suffix=" mm">0</strong><p>Profiles slim enough to disappear into the architecture.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section vision" id="projetos">
+    <div class="wrap">
+      <p class="eyebrow reveal">One space at a time</p>
+      <h2 class="h2 reveal">Luxury homes deserve carefully considered light</h2>
+      <div class="vision-grid">
+        <img class="reveal" src="/img/detail-suite.jpg" alt="Luxury master suite with integrated indirect lighting" loading="lazy" />
+        <div class="reveal">
+          <p class="eyebrow">We work with you</p>
+          <h2 class="h2">Every project is better with architects and designers involved</h2>
+          <p class="lead">We work with homeowners and retailers in Sydney. We bring the engineering, true colour and invisible integration. You bring the vision for the space.</p>
+          <a class="btn btn-light" href="#orcamento">Talk about my project</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section final" id="orcamento">
+    <div class="wrap final-grid">
+      <div class="reveal">
+        <Logo size={44} />
+        <p class="eyebrow">The future is bright</p>
+        <h2 class="h2">Ready to sculpt the light in your home?</h2>
+        <p class="lead">Tell us a little about your project. We’ll reply with a tailored quote, no obligation.</p>
+      </div>
+      <QuoteForm />
+    </div>
+  </section>
+</Base>
