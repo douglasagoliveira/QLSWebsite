@@ -8,9 +8,12 @@
     "preview": "astro preview",
     "test": "vitest run"
   },
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
     "@astrojs/node": "9.0.0",
-    "@astrojs/vercel": "8.0.0",
+    "@astrojs/vercel": "8.2.11",
     "@supabase/supabase-js": "^2.119.2",
     "astro": "^5.0.0",
     "xlsx": "^0.18.5",
