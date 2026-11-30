@@ -1,0 +1,276 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import {
+  deleteCategorySafe,
+  getCategories,
+  getCategoryById,
+  getCategoryTree,
+  upsertCategory,
+} from '../../../lib/db/store';
+
+const session = (Astro.locals as any).user;
+const editId = Astro.url.searchParams.get('edit') ? Number(Astro.url.searchParams.get('edit')) : undefined;
+let message = '';
+let error = '';
+
+if (Astro.request.method === 'POST' && session?.role !== 'viewer') {
+  try {
+    const form = await Astro.request.formData();
+    const action = String(form.get('action') || 'upsert');
+
+    if (action === 'delete') {
+      const targetId = Number(form.get('target_id'));
+      const reassignToId = form.get('reassign_to_id') ? Number(form.get('reassign_to_id')) : null;
+      deleteCategorySafe(targetId, reassignToId, session?.email);
+      message = 'Categoria excluída com segurança.';
+    } else {
+      const cid = form.get('id') ? Number(form.get('id')) : undefined;
+      const saved = upsertCategory(
+        {
+          parent_id: form.get('parent_id') ? Number(form.get('parent_id')) : null,
+          name: String(form.get('name') || '').trim(),
+          slug: String(form.get('slug') || '').trim(),
+          description: String(form.get('description') || '').trim() || null,
+          image_url: String(form.get('image_url') || '').trim() || null,
+          image_alt: String(form.get('image_alt') || '').trim() || null,
+          position: Number(form.get('position') || 1),
+          is_active: form.get('is_active') === 'on',
+          show_in_menu: form.get('show_in_menu') === 'on',
+          seo_title: String(form.get('seo_title') || '').trim().slice(0, 70) || null,
+          seo_description: String(form.get('seo_description') || '').trim().slice(0, 170) || null,
+          focus_keyword: String(form.get('focus_keyword') || '').trim() || null,
+          seo_keywords: String(form.get('seo_keywords') || '')
+            .split('|')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          canonical_url: String(form.get('canonical_url') || '').trim() || null,
+          og_title: String(form.get('og_title') || '').trim() || null,
+          og_description: String(form.get('og_description') || '').trim() || null,
+          og_image_url: String(form.get('og_image_url') || '').trim() || null,
+          noindex: form.get('noindex') === 'on',
+          nofollow: form.get('nofollow') === 'on',
+        },
+        session?.email,
+        cid
+      );
+      message = `Categoria "${saved.name}" salva com sucesso.`;
+    }
+  } catch (e) {
+    error = (e as Error).message;
+  }
+}
+
+const tree = getCategoryTree({ includeInactive: true });
+const allCats = getCategories({ includeInactive: true });
+const editingCat = editId ? getCategoryById(editId) : null;
+
+// Flatten tree for table display
+interface FlatCatRow {
+  cat: (typeof tree)[0];
+  depth: number;
+}
+const flatRows: FlatCatRow[] = [];
+function walk(nodes: typeof tree, depth = 0) {
+  for (const n of nodes) {
+    flatRows.push({ cat: n, depth });
+    if (n.children?.length) walk(n.children, depth + 1);
+  }
+}
+walk(tree);
+---
+<AdminLayout title="Gerenciamento de Categorias & Hierarquia" activeNav="categories">
+  {message && <div class="adm-alert adm-alert-ok">{message}</div>}
+  {error && <div class="adm-alert adm-alert-err">{error}</div>}
+
+  <div class="adm-grid-2">
+    <div class="adm-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h2 style="font-size: 1.08rem;">Árvore de Categorias ({flatRows.length})</h2>
+        {editingCat && <a href="/admin/categories" class="adm-btn adm-btn-sm">+ Nova Categoria</a>}
+      </div>
+
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead>
+            <tr>
+              <th>Hierarquia / Nome</th>
+              <th>Slug / URL</th>
+              <th>Ordem</th>
+              <th>Produtos</th>
+              <th>Status</th>
+              <th>Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {flatRows.map(({ cat, depth }) => (
+              <tr>
+                <td>
+                  <div style={`padding-left: ${depth * 1.25}rem; font-weight: ${depth === 0 ? '700' : '500'};`}>
+                    {depth > 0 ? '↳ ' : ''}{cat.name}
+                  </div>
+                </td>
+                <td><code>/categories/{cat.slug}</code></td>
+                <td>{cat.position}</td>
+                <td>
+                  <span class="adm-badge adm-badge-archived">{cat.product_count}</span>
+                </td>
+                <td>
+                  <span class={`adm-badge ${cat.is_active ? 'adm-badge-published' : 'adm-badge-draft'}`}>
+                    {cat.is_active ? 'Ativa' : 'Oculta'}
+                  </span>
+                </td>
+                <td style="white-space: nowrap;">
+                  <div style="display: flex; gap: 0.35rem;">
+                    <a href={`/admin/categories?edit=${cat.id}`} class="adm-btn adm-btn-sm">Editar</a>
+                    <a href={`/categories/${cat.slug}`} target="_blank" class="adm-btn adm-btn-sm">Ver ↗</a>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--adm-border);">
+        <h3 style="font-size: 0.95rem; margin-bottom: 0.5rem; color: #ff8080;">Exclusão Segura de Categoria</h3>
+        <p style="font-size: 0.8rem; color: var(--adm-muted); margin-bottom: 0.75rem;">
+          Para evitar produtos órfãos ou perda de dados, categorias com produtos ou subcategorias vinculadas exigem escolher uma categoria de destino para reatribuição automática.
+        </p>
+        <form method="POST" style="display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: flex-end;">
+          <input type="hidden" name="action" value="delete" />
+          <label class="adm-label" style="flex: 1; min-width: 180px;">
+            Categoria a excluir
+            <select name="target_id" class="adm-select" required>
+              {allCats.map((c) => (
+                <option value={c.id}>{c.name} ({c.slug})</option>
+              ))}
+            </select>
+          </label>
+          <label class="adm-label" style="flex: 1; min-width: 180px;">
+            Mover produtos vinculados para
+            <select name="reassign_to_id" class="adm-select">
+              <option value="">— Nenhum (só se estiver vazia) —</option>
+              {allCats.map((c) => (
+                <option value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" class="adm-btn adm-btn-danger">Excluir Categoria</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="adm-card">
+      <h2 style="font-size: 1.08rem; margin-bottom: 1rem;">
+        {editingCat ? `Editar Categoria: ${editingCat.name}` : 'Criar Nova Categoria / Subcategoria'}
+      </h2>
+
+      <form method="POST" style="display: flex; flex-direction: column; gap: 0.9rem;">
+        <input type="hidden" name="action" value="upsert" />
+        {editingCat && <input type="hidden" name="id" value={editingCat.id} />}
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <label class="adm-label">
+            Nome da Categoria *
+            <input type="text" name="name" value={editingCat?.name || ''} class="adm-input" required placeholder="Ex.: Linear Profiles" />
+          </label>
+          <label class="adm-label">
+            Slug Personalizado
+            <input type="text" name="slug" value={editingCat?.slug || ''} class="adm-input" placeholder="Gerado automaticamente se vazio" />
+          </label>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 0.75rem;">
+          <label class="adm-label">
+            Categoria Pai (Hierarquia até 3 níveis)
+            <select name="parent_id" class="adm-select">
+              <option value="">— Categoria Raiz (Principal) —</option>
+              {allCats
+                .filter((c) => c.id !== editingCat?.id)
+                .map((c) => (
+                  <option value={c.id} selected={editingCat?.parent_id === c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label class="adm-label">
+            Ordem de Exibição
+            <input type="number" name="position" value={editingCat?.position ?? allCats.length + 1} class="adm-input" />
+          </label>
+        </div>
+
+        <label class="adm-label">
+          Descrição da Categoria
+          <textarea name="description" rows="2" class="adm-textarea">{editingCat?.description || ''}</textarea>
+        </label>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <label class="adm-label">
+            URL da Imagem de Capa
+            <input type="text" name="image_url" value={editingCat?.image_url || '/img/products/qls-waterproof-ip68-silicone-led-neon-flex.jpg'} class="adm-input" />
+          </label>
+          <label class="adm-label">
+            Texto Alternativo (ALT) da Imagem
+            <input type="text" name="image_alt" value={editingCat?.image_alt || ''} class="adm-input" />
+          </label>
+        </div>
+
+        <div style="display: flex; gap: 1.5rem; padding: 0.65rem 0.9rem; background: var(--adm-bg); border-radius: 10px;">
+          <label style="display: flex; align-items: center; gap: 0.4rem; cursor: pointer;">
+            <input type="checkbox" name="is_active" checked={editingCat ? editingCat.is_active : true} />
+            <strong>Publicada / Visível na Loja</strong>
+          </label>
+          <label style="display: flex; align-items: center; gap: 0.4rem; cursor: pointer;">
+            <input type="checkbox" name="show_in_menu" checked={editingCat ? editingCat.show_in_menu : true} />
+            <strong>Exibir nos Filtros da Coleção</strong>
+          </label>
+        </div>
+
+        <h3 style="font-size: 0.95rem; margin-top: 0.5rem; color: var(--adm-gold);">SEO Individual da Categoria</h3>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <label class="adm-label">
+            Meta Title (máx. 70 caracteres)
+            <input type="text" name="seo_title" maxlength="70" value={editingCat?.seo_title || ''} class="adm-input" />
+          </label>
+          <label class="adm-label">
+            Palavra-Chave Principal
+            <input type="text" name="focus_keyword" value={editingCat?.focus_keyword || ''} class="adm-input" />
+          </label>
+        </div>
+
+        <label class="adm-label">
+          Meta Description (máx. 170 caracteres)
+          <textarea name="seo_description" maxlength="170" rows="2" class="adm-textarea">{editingCat?.seo_description || ''}</textarea>
+        </label>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <label class="adm-label">
+            Palavras-Chave Secundárias (separadas por |)
+            <input type="text" name="seo_keywords" value={(editingCat?.seo_keywords || []).join(' | ')} class="adm-input" />
+          </label>
+          <label class="adm-label">
+            URL Canonical Personalizada
+            <input type="url" name="canonical_url" value={editingCat?.canonical_url || ''} class="adm-input" />
+          </label>
+        </div>
+
+        <div style="display: flex; gap: 1.5rem;">
+          <label style="display: flex; align-items: center; gap: 0.4rem; cursor: pointer; font-size: 0.84rem;">
+            <input type="checkbox" name="noindex" checked={editingCat?.noindex ?? false} />
+            noindex
+          </label>
+          <label style="display: flex; align-items: center; gap: 0.4rem; cursor: pointer; font-size: 0.84rem;">
+            <input type="checkbox" name="nofollow" checked={editingCat?.nofollow ?? false} />
+            nofollow
+          </label>
+        </div>
+
+        <button type="submit" class="adm-btn adm-btn-primary">
+          {editingCat ? 'Atualizar Categoria' : 'Criar Categoria'}
+        </button>
+      </form>
+    </div>
+  </div>
+</AdminLayout>

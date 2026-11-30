@@ -1,0 +1,163 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { deleteAttribute, getAttributes, upsertAttribute } from '../../../lib/db/store';
+
+const session = (Astro.locals as any).user;
+let message = '';
+let error = '';
+
+if (Astro.request.method === 'POST' && session?.role !== 'viewer') {
+  try {
+    const form = await Astro.request.formData();
+    const action = String(form.get('action') || 'upsert');
+
+    if (action === 'delete') {
+      const id = Number(form.get('id'));
+      deleteAttribute(id, session?.email);
+      message = 'Atributo técnico removido.';
+    } else {
+      const id = form.get('id') ? Number(form.get('id')) : undefined;
+      const saved = upsertAttribute(
+        {
+          group_name: String(form.get('group_name') || 'Especificações de Iluminação').trim(),
+          key: String(form.get('key') || '').trim(),
+          label: String(form.get('label') || '').trim(),
+          data_type: (form.get('data_type') as any) || 'text',
+          unit: String(form.get('unit') || '').trim() || null,
+          options: String(form.get('options') || '')
+            .split('|')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          is_filterable: form.get('is_filterable') === 'on',
+          is_variant_axis: form.get('is_variant_axis') === 'on',
+          show_in_card: form.get('show_in_card') === 'on',
+          position: Number(form.get('position') || 1),
+        },
+        session?.email,
+        id
+      );
+      message = `Atributo técnico "${saved.label}" (${saved.key}) salvo com sucesso! Ele já está disponível no formulário de produtos.`;
+    }
+  } catch (e) {
+    error = (e as Error).message;
+  }
+}
+
+const attributes = getAttributes();
+---
+<AdminLayout title="Atributos Técnicos Dinâmicos (Sem Alterar Código)" activeNav="attributes">
+  {message && <div class="adm-alert adm-alert-ok">{message}</div>}
+  {error && <div class="adm-alert adm-alert-err">{error}</div>}
+
+  <div class="adm-grid-2">
+    <div class="adm-card">
+      <h2 style="font-size: 1.08rem; margin-bottom: 0.4rem;">Definições de Atributos Ativas ({attributes.length})</h2>
+      <p style="font-size: 0.82rem; color: var(--adm-muted); margin-bottom: 1rem;">
+        Qualquer campo adicionado aqui passa a aparecer automaticamente na aba <strong>Características Técnicas</strong> de todos os produtos e na tabela de especificações da loja.
+      </p>
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead>
+            <tr>
+              <th>Grupo / Rótulo</th>
+              <th>Chave (Key)</th>
+              <th>Tipo / Unidade</th>
+              <th>Propriedades</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {attributes.map((a) => (
+              <tr>
+                <td>
+                  <div style="font-size: 0.74rem; color: var(--adm-muted);">{a.group_name}</div>
+                  <div style="font-weight: 600;">{a.label}</div>
+                </td>
+                <td><code>{a.key}</code></td>
+                <td style="font-size: 0.84rem;">
+                  {a.data_type} {a.unit ? `(${a.unit})` : ''}
+                </td>
+                <td style="font-size: 0.78rem;">
+                  {a.is_filterable && <span class="adm-badge adm-badge-archived" style="margin-right: 0.25rem;">Filtrável</span>}
+                  {a.is_variant_axis && <span class="adm-badge adm-badge-published">Eixo Variação</span>}
+                </td>
+                <td>
+                  <form method="POST" style="display: inline;">
+                    <input type="hidden" name="action" value="delete" />
+                    <input type="hidden" name="id" value={a.id} />
+                    <button type="submit" class="adm-btn adm-btn-sm adm-btn-danger">Remover</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="adm-card">
+      <h2 style="font-size: 1.08rem; margin-bottom: 1rem;">Adicionar Novo Atributo Técnico</h2>
+      <form method="POST" style="display: flex; flex-direction: column; gap: 0.9rem;">
+        <input type="hidden" name="action" value="upsert" />
+
+        <label class="adm-label">
+          Grupo Técnico
+          <input type="text" name="group_name" value="Óptica e Fotometria" class="adm-input" required />
+        </label>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <label class="adm-label">
+            Rótulo Visível (Label) *
+            <input type="text" name="label" class="adm-input" required placeholder="Ex.: Índice R9 / Fidelidade de Vermelho" />
+          </label>
+          <label class="adm-label">
+            Chave Interna (snake_case) *
+            <input type="text" name="key" class="adm-input" required placeholder="Ex.: cri_r9_value" />
+          </label>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
+          <label class="adm-label">
+            Tipo de Dado
+            <select name="data_type" class="adm-select">
+              <option value="text">Texto Livre</option>
+              <option value="number">Numérico</option>
+              <option value="select">Lista de Opções (Select)</option>
+              <option value="boolean">Sim / Não</option>
+            </select>
+          </label>
+          <label class="adm-label">
+            Unidade de Medida
+            <input type="text" name="unit" class="adm-input" placeholder="Ex.: lm/W, mm, K, °C" />
+          </label>
+          <label class="adm-label">
+            Ordem
+            <input type="number" name="position" value={attributes.length + 1} class="adm-input" />
+          </label>
+        </div>
+
+        <label class="adm-label">
+          Opções (quando Tipo = Lista de Opções, separadas por |)
+          <input type="text" name="options" class="adm-input" placeholder="Ex.: Top Bend | Side Bend | 3D Bend" />
+        </label>
+
+        <div style="display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem 1rem; background: var(--adm-bg); border-radius: 10px;">
+          <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer;">
+            <input type="checkbox" name="is_filterable" checked />
+            <strong>Permitir filtro por este atributo no catálogo</strong>
+          </label>
+          <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer;">
+            <input type="checkbox" name="is_variant_axis" />
+            <strong>Pode ser usado como eixo de variação (ex.: potência, cor, voltagem)</strong>
+          </label>
+          <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer;">
+            <input type="checkbox" name="show_in_card" checked />
+            <strong>Exibir na tabela principal da página do produto</strong>
+          </label>
+        </div>
+
+        <button type="submit" class="adm-btn adm-btn-primary">Criar Atributo Técnico</button>
+      </form>
+    </div>
+  </div>
+</AdminLayout>

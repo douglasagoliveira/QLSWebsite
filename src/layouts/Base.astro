@@ -2,7 +2,51 @@
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import '../styles/global.css';
-const { title, description } = Astro.props;
+import { loadDb } from '../lib/db/store';
+import { buildOrganizationAndWebsiteSchema, toAbsoluteUrl } from '../lib/seo/jsonld';
+
+interface Props {
+  title: string;
+  description?: string;
+  canonicalUrl?: string | null;
+  noindex?: boolean;
+  nofollow?: boolean;
+  ogTitle?: string | null;
+  ogDescription?: string | null;
+  ogImage?: string | null;
+  ogType?: 'website' | 'product' | 'article';
+  twitterCard?: 'summary' | 'summary_large_image';
+  keywords?: string[];
+  jsonLd?: Record<string, any> | Record<string, any>[];
+}
+
+const {
+  title,
+  description,
+  canonicalUrl,
+  noindex = false,
+  nofollow = false,
+  ogTitle,
+  ogDescription,
+  ogImage,
+  ogType = 'website',
+  twitterCard = 'summary_large_image',
+  keywords = [],
+  jsonLd,
+} = Astro.props;
+
+const { settings } = loadDb();
+const siteUrl = settings.seo_defaults.site_url || 'https://qls.com.au';
+const finalDescription = description || settings.seo_defaults.default_description;
+const finalCanonical = toAbsoluteUrl(canonicalUrl || Astro.url.pathname, siteUrl);
+const finalOgTitle = ogTitle || title;
+const finalOgDesc = ogDescription || finalDescription;
+const finalOgImage = toAbsoluteUrl(ogImage || settings.seo_defaults.default_og_image || '/img/living.jpg', siteUrl);
+const robotsContent = `${noindex ? 'noindex' : 'index'}, ${nofollow ? 'nofollow' : 'follow'}`;
+
+const baseSchemas = buildOrganizationAndWebsiteSchema(settings);
+const extraSchemas = Array.isArray(jsonLd) ? jsonLd : jsonLd ? [jsonLd] : [];
+const allSchemas = [...baseSchemas, ...extraSchemas];
 ---
 <!doctype html>
 <html lang="en-AU">
@@ -10,14 +54,34 @@ const { title, description } = Astro.props;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
-    <meta name="description" content={description} />
-    <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
-    <meta property="og:image" content="/img/living.jpg" />
+    <meta name="description" content={finalDescription} />
+    <meta name="robots" content={robotsContent} />
+    {keywords.length > 0 && <meta name="keywords" content={keywords.join(', ')} />}
+    <link rel="canonical" href={finalCanonical} />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content={settings.company.name} />
+    <meta property="og:locale" content={settings.seo_defaults.locale || 'en_AU'} />
+    <meta property="og:url" content={finalCanonical} />
+    <meta property="og:title" content={finalOgTitle} />
+    <meta property="og:description" content={finalOgDesc} />
+    <meta property="og:image" content={finalOgImage} />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content={twitterCard} />
+    <meta name="twitter:title" content={finalOgTitle} />
+    <meta name="twitter:description" content={finalOgDesc} />
+    <meta name="twitter:image" content={finalOgImage} />
+
     <link rel="sitemap" href="/sitemap.xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+    {allSchemas.map((schema) => (
+      <script type="application/ld+json" set:html={JSON.stringify(schema)} />
+    ))}
   </head>
   <body>
     <a class="skip" href="#content">Skip to content</a>

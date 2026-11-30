@@ -1,0 +1,89 @@
+---
+import type { Product } from '../types/catalog';
+
+interface Props {
+  product: Product;
+  categoryName?: string;
+  showDetails?: boolean;
+  reveal?: boolean;
+}
+
+const {
+  product: p,
+  categoryName = 'Collection',
+  showDetails = true,
+  reveal = false,
+} = Astro.props;
+
+const ambientImg = p.application_image_url || '/img/living.jpg';
+const ambientAlt = p.application_image_alt || `${p.name}: application reference`;
+const ambientPos = p.application_focal_pos || '50% 50%';
+const studioImg = p.featured_image_url || '/img/products/qls-seamless-cob-led-strip-light.jpg';
+const studioAlt = p.featured_image_alt || `${p.name}: LEDYi product`;
+const tagLabel = p.tags?.[0] || categoryName;
+const specsList = p.highlights?.length ? p.highlights : ['CRI 90+', p.specs?.ip_rating || 'IP67'].filter(Boolean);
+const searchText = [
+  p.name,
+  p.sku,
+  tagLabel,
+  categoryName,
+  specsList.join(' '),
+  p.short_description || '',
+  p.applications || '',
+  p.specs?.ip_rating || '',
+  p.specs?.voltage || '',
+]
+  .join(' ')
+  .toLowerCase();
+
+const priceDisplay = p.price_on_request || p.price == null
+  ? 'Price on request'
+  : p.sale_price != null
+    ? `${p.currency} ${p.sale_price.toFixed(2)}`
+    : `${p.currency} ${p.price.toFixed(2)}`;
+---
+<li class:list={['card', { reveal }]} data-cat={categoryName} data-text={searchText}>
+  <div class="thumb" data-carousel>
+    <div class="carousel-slides">
+      <img
+        src={ambientImg}
+        alt={ambientAlt}
+        style={`object-position:${ambientPos}`}
+        class="slide-img slide-ambient active"
+        loading="lazy"
+      />
+      <img
+        src={studioImg}
+        alt={studioAlt}
+        class="slide-img slide-product"
+        loading="lazy"
+      />
+    </div>
+    <span class="tag">{tagLabel}</span>
+    <span class="thumb-badge">Space</span>
+    <div class="carousel-indicators" aria-label="Image gallery indicators">
+      <button type="button" class="dot active" aria-label="View room space"></button>
+      <button type="button" class="dot" aria-label="View product"></button>
+    </div>
+  </div>
+  <div class="card-body">
+    <h3><a href={`/products/${p.slug}`}>{p.name}</a></h3>
+    <ul class="specs">{specsList.slice(0, 4).map((s) => <li>{s}</li>)}</ul>
+    {showDetails && (
+      <details>
+        <summary>View details</summary>
+        <p>{p.short_description}</p>
+        {p.applications && <p class="small"><strong>Applications:</strong> {p.applications}</p>}
+        <p class="small" style="margin-top: 0.5rem;">
+          <a href={`/products/${p.slug}`} style="color: var(--glow); text-decoration: underline;">
+            Full technical specifications &amp; variants →
+          </a>
+        </p>
+      </details>
+    )}
+  </div>
+  <div class="card-foot">
+    <span class="price">{priceDisplay}</span>
+    <button class="btn add" data-add data-id={p.sku} data-name={p.name}>Add to quote</button>
+  </div>
+</li>

@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Astro build & cache
+dist/
+.astro/
+.vercel/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Local database state (fallback development persistence)
+data/*.local.json
+data/uploads/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.log

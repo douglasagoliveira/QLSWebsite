@@ -2,9 +2,24 @@
 import Base from '../layouts/Base.astro';
 import Logo from '../components/Logo.astro';
 import QuoteForm from '../components/QuoteForm.astro';
-import { products } from '../data/products.js';
+import ProductCard from '../components/ProductCard.astro';
+import { getCategories, loadDb, queryProducts } from '../lib/db/store';
 
-const featured = products.slice(0, 6);
+const categories = getCategories();
+const catMap = new Map(categories.map((c) => [c.id, c.name]));
+
+const featuredResult = queryProducts({
+  featured: true,
+  role: 'public',
+  pageSize: 6,
+});
+const featured = featuredResult.items.length > 0
+  ? featuredResult.items
+  : queryProducts({ role: 'public', pageSize: 6 }).items;
+
+const { banners } = loadDb();
+const heroBanner = banners.find((b) => b.slot === 'home_hero' && b.is_active);
+
 const features = [
   { k: 'Atmosphere', t: 'We don’t sell light. We sculpt spaces.', p: 'The right light turns a living room, a penthouse or a boutique into a place designed with care. Every product in the collection exists to create that feeling.', img: 'living.jpg' },
   { k: 'Seamless', t: 'Invisibly integrated into the architecture', p: 'Recessed profiles and strips with no visible dots leave only the light on show. The engineering disappears; the space remains.', img: 'detail-suite.jpg' },
@@ -14,14 +29,14 @@ const features = [
 <Base title="QLS — Quantum Lighting Solutions | Luxury lighting" description="Luxury LED lighting for homes and high-end projects. Explore the collection, build your list and receive a tailored quote.">
 
   <section class="hero">
-    <img class="hero-img" src="/img/living.jpg" alt="Sophisticated living room lit by warm LED lighting" fetchpriority="high" />
+    <img class="hero-img" src={heroBanner?.image_url || '/img/living.jpg'} alt={heroBanner?.image_alt || 'Sophisticated living room lit by warm LED lighting'} fetchpriority="high" />
     <div class="wrap hero-grid">
       <div>
-        <p class="eyebrow">Luxury lighting · Sydney</p>
+        <p class="eyebrow">{heroBanner?.eyebrow || 'Luxury lighting · Sydney'}</p>
         <h1 class="display">We don't sell light.<br />We sculpt it.</h1>
-        <p class="lead">High-end strips, profiles, panels and downlights for homes that deserve atmosphere. Build your list and receive a tailored quote.</p>
+        <p class="lead">{heroBanner?.subtitle || 'High-end strips, profiles, panels and downlights for homes that deserve atmosphere. Build your list and receive a tailored quote.'}</p>
         <div class="cta">
-          <a class="btn btn-light" href="/produtos">Explore the collection</a>
+          <a class="btn btn-light" href={heroBanner?.cta_href || '/produtos'}>{heroBanner?.cta_label || 'Explore the collection'}</a>
           <a class="btn" href="#orcamento">Talk to a specialist</a>
         </div>
       </div>
@@ -61,39 +76,12 @@ const features = [
       </div>
       <ul class="grid">
         {featured.map((p) => (
-          <li class="card reveal" data-cat={p.cat}>
-            <div class="thumb" data-carousel>
-              <div class="carousel-slides">
-                <img
-                  src={`/img/${p.img}`}
-                  alt={`${p.name}: application reference`}
-                  style={`object-position:${p.pos}`}
-                  class="slide-img slide-ambient active"
-                  loading="lazy"
-                />
-                <img
-                  src={`/img/products/${p.productImg}`}
-                  alt={`${p.name}: LEDYi product`}
-                  class="slide-img slide-product"
-                  loading="lazy"
-                />
-              </div>
-              <span class="tag">{p.tag}</span>
-              <span class="thumb-badge">Space</span>
-              <div class="carousel-indicators" aria-label="Image gallery indicators">
-                <button type="button" class="dot active" aria-label="View room space"></button>
-                <button type="button" class="dot" aria-label="View product"></button>
-              </div>
-            </div>
-            <div class="card-body">
-              <h3>{p.name}</h3>
-              <ul class="specs">{p.specs.map((s) => <li>{s}</li>)}</ul>
-            </div>
-            <div class="card-foot">
-              <span class="price">Price on request</span>
-              <button class="btn add" data-add data-id={p.id} data-name={p.name}>Add to quote</button>
-            </div>
-          </li>
+          <ProductCard
+            product={p}
+            categoryName={p.primary_category_id ? catMap.get(p.primary_category_id) || 'Collection' : 'Collection'}
+            showDetails={false}
+            reveal={true}
+          />
         ))}
       </ul>
     </div>

@@ -1,0 +1,279 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import {
+  bulkUpdateProducts,
+  duplicateProduct,
+  getCategories,
+  queryProducts,
+  restoreProduct,
+  softDeleteProduct,
+} from '../../../lib/db/store';
+
+const session = (Astro.locals as any).user;
+let message = Astro.url.searchParams.get('msg') || '';
+let error = '';
+
+if (Astro.request.method === 'POST' && session?.role !== 'viewer') {
+  try {
+    const form = await Astro.request.formData();
+    const action = String(form.get('action') || '');
+
+    if (action === 'duplicate') {
+      const pid = Number(form.get('product_id'));
+      const copy = duplicateProduct(pid, session?.email, session?.role);
+      message = `Produto duplicado com sucesso: ${copy.name} (SKU: ${copy.sku}).`;
+    } else if (action === 'trash') {
+      const pid = Number(form.get('product_id'));
+      softDeleteProduct(pid, session?.email);
+      message = 'Produto movido para a lixeira.';
+    } else if (action === 'restore') {
+      const pid = Number(form.get('product_id'));
+      restoreProduct(pid, session?.email);
+      message = 'Produto restaurado da lixeira como rascunho.';
+    } else if (action === 'bulk') {
+      const ids = form.getAll('selected_ids').map(Number).filter(Boolean);
+      const bulkOp = String(form.get('bulk_op') || '');
+      if (ids.length === 0) {
+        throw new Error('Selecione ao menos um produto na tabela para aplicar a ação em massa.');
+      }
+
+      if (bulkOp === 'publish') {
+        bulkUpdateProducts(ids, { status: 'published' }, session?.email);
+        message = `${ids.length} produto(s) publicados na loja.`;
+      } else if (bulkOp === 'draft') {
+        bulkUpdateProducts(ids, { status: 'draft' }, session?.email);
+        message = `${ids.length} produto(s) movidos para rascunho.`;
+      } else if (bulkOp === 'archive') {
+        bulkUpdateProducts(ids, { status: 'archived' }, session?.email);
+        message = `${ids.length} produto(s) arquivados.`;
+      } else if (bulkOp === 'feature') {
+        bulkUpdateProducts(ids, { is_featured: true }, session?.email);
+        message = `${ids.length} produto(s) marcados como destaque.`;
+      } else if (bulkOp === 'unfeature') {
+        bulkUpdateProducts(ids, { is_featured: false }, session?.email);
+        message = `${ids.length} produto(s) removidos dos destaques.`;
+      } else if (bulkOp === 'trash') {
+        bulkUpdateProducts(ids, { trash: true }, session?.email);
+        message = `${ids.length} produto(s) movidos para a lixeira.`;
+      } else if (bulkOp.startsWith('cat:')) {
+        const cid = Number(bulkOp.replace('cat:', ''));
+        bulkUpdateProducts(ids, { primary_category_id: cid }, session?.email);
+        message = `${ids.length} produto(s) reclassificados para a categoria selecionada.`;
+      } else if (bulkOp === 'price_up_10') {
+        bulkUpdateProducts(ids, { price_adjust_percent: 10 }, session?.email);
+        message = `Preço de ${ids.length} produto(s) reajustado em +10%.`;
+      } else if (bulkOp === 'price_down_10') {
+        bulkUpdateProducts(ids, { price_adjust_percent: -10 }, session?.email);
+        message = `Preço de ${ids.length} produto(s) reduzido em -10%.`;
+      }
+    }
+  } catch (e) {
+    error = (e as Error).message;
+  }
+}
+
+const q = Astro.url.searchParams.get('q') || '';
+const categoryId = Astro.url.searchParams.get('category') ? Number(Astro.url.searchParams.get('category')) : undefined;
+const statusFilter = (Astro.url.searchParams.get('status') || 'all') as any;
+const lowStock = Astro.url.searchParams.get('lowStock') === '1';
+const onlyTrash = Astro.url.searchParams.get('trash') === '1';
+const page = Number(Astro.url.searchParams.get('page') || 1);
+
+const categories = getCategories({ includeInactive: true });
+const catMap = new Map(categories.map((c) => [c.id, c.name]));
+
+const result = queryProducts({
+  q,
+  categoryId,
+  status: statusFilter,
+  lowStock: lowStock ? true : undefined,
+  onlyTrash,
+  page,
+  pageSize: 25,
+  role: session?.role || 'admin',
+});
+---
+<AdminLayout title={onlyTrash ? 'Lixeira de Produtos (Exclusão Lógica)' : 'Gerenciamento de Produtos'} activeNav="products">
+  {message && <div class="adm-alert adm-alert-ok">{message}</div>}
+  {error && <div class="adm-alert adm-alert-err">{error}</div>}
+
+  <div class="adm-card" style="margin-bottom: 1.5rem;">
+    <form method="GET" style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end;">
+      {onlyTrash && <input type="hidden" name="trash" value="1" />}
+      <label class="adm-label" style="flex: 1; min-width: 220px;">
+        Buscar por Nome, SKU, Subtítulo ou Especificação
+        <input type="search" name="q" value={q} class="adm-input" placeholder="Ex.: NA-S1220, Seamless, IP67, 2700K..." />
+      </label>
+      <label class="adm-label" style="width: 210px;">
+        Categoria
+        <select name="category" class="adm-select">
+          <option value="">Todas as categorias</option>
+          {categories.map((c) => (
+            <option value={c.id} selected={categoryId === c.id}>
+              {c.parent_id ? `↳ ${c.name}` : c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {!onlyTrash && (
+        <label class="adm-label" style="width: 170px;">
+          Status
+          <select name="status" class="adm-select">
+            <option value="all" selected={statusFilter === 'all'}>Todos ({result.total})</option>
+            <option value="published" selected={statusFilter === 'published'}>Publicados</option>
+            <option value="draft" selected={statusFilter === 'draft'}>Rascunhos</option>
+            <option value="archived" selected={statusFilter === 'archived'}>Arquivados</option>
+          </select>
+        </label>
+      )}
+      <label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; padding-bottom: 0.6rem; cursor: pointer;">
+        <input type="checkbox" name="lowStock" value="1" checked={lowStock} />
+        Estoque baixo
+      </label>
+      <button type="submit" class="adm-btn adm-btn-primary">Filtrar</button>
+      <a href="/admin/products" class="adm-btn">Limpar</a>
+      {onlyTrash ? (
+        <a href="/admin/products" class="adm-btn">← Voltar aos Ativos</a>
+      ) : (
+        <a href="/admin/products?trash=1" class="adm-btn">Lixeira</a>
+      )}
+    </form>
+  </div>
+
+  <div class="adm-card">
+    <form method="POST" id="bulk-form">
+      <input type="hidden" name="action" value="bulk" />
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--adm-border);">
+        <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+          <select name="bulk_op" class="adm-select" style="width: 250px; padding: 0.45rem 0.75rem;">
+            <option value="">Ações em massa...</option>
+            <option value="publish">Publicar selecionados</option>
+            <option value="draft">Mudar para Rascunho</option>
+            <option value="archive">Arquivar selecionados</option>
+            <option value="feature">Marcar como Destaque (Home)</option>
+            <option value="unfeature">Remover de Destaque</option>
+            <option value="price_up_10">Reajustar Preço (+10%)</option>
+            <option value="price_down_10">Desconto no Preço (-10%)</option>
+            <option value="trash">Mover para Lixeira</option>
+            <optgroup label="Mover para Categoria">
+              {categories.map((c) => (
+                <option value={`cat:${c.id}`}>Categoria: {c.name}</option>
+              ))}
+            </optgroup>
+          </select>
+          <button type="submit" class="adm-btn adm-btn-sm">Aplicar aos Selecionados</button>
+        </div>
+
+        <div style="font-size: 0.85rem; color: var(--adm-muted);">
+          Exibindo <strong>{result.items.length}</strong> de <strong>{result.total}</strong> produtos (Página {result.page} de {result.totalPages})
+        </div>
+      </div>
+
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead>
+            <tr>
+              <th style="width: 36px;">
+                <input type="checkbox" onclick="document.querySelectorAll('.row-chk').forEach(c => c.checked = this.checked)" aria-label="Selecionar todos" />
+              </th>
+              <th style="width: 64px;">Foto</th>
+              <th>Produto / Slug</th>
+              <th>SKU / Variações</th>
+              <th>Categoria</th>
+              <th>Preço / Comercial</th>
+              <th>Estoque</th>
+              <th>Status</th>
+              <th style="text-align: right;">Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {result.items.length === 0 ? (
+              <tr>
+                <td colspan="9" style="text-align: center; padding: 2.5rem; color: var(--adm-muted);">
+                  Nenhum produto encontrado com os filtros atuais.
+                </td>
+              </tr>
+            ) : (
+              result.items.map((p) => (
+                <tr>
+                  <td>
+                    <input type="checkbox" name="selected_ids" value={p.id} class="row-chk" />
+                  </td>
+                  <td>
+                    <img
+                      src={p.featured_image_url || '/img/products/qls-seamless-cob-led-strip-light.jpg'}
+                      alt={p.featured_image_alt || p.name}
+                      style="width: 48px; height: 48px; object-fit: cover; border-radius: 8px; background: #161616; border: 1px solid var(--adm-border);"
+                      loading="lazy"
+                    />
+                  </td>
+                  <td>
+                    <div style="font-weight: 600; display: flex; align-items: center; gap: 0.4rem;">
+                      <a href={`/admin/products/${p.id}`} style="color: var(--adm-text);">{p.name}</a>
+                      {p.is_featured && <span class="adm-badge" style="background: var(--adm-gold-soft); color: var(--adm-gold);">★ Destaque</span>}
+                      {p.is_new && <span class="adm-badge" style="background: rgba(88,166,255,0.15); color: #79c0ff;">Novo</span>}
+                    </div>
+                    <div style="font-size: 0.78rem; color: var(--adm-muted);">
+                      <code>/products/{p.slug}</code> {p.subtitle ? `· ${p.subtitle}` : ''}
+                    </div>
+                  </td>
+                  <td>
+                    <code>{p.sku}</code>
+                    {p.variants && p.variants.length > 0 && (
+                      <div style="font-size: 0.75rem; color: var(--adm-gold);">{p.variants.length} variações</div>
+                    )}
+                  </td>
+                  <td style="font-size: 0.85rem;">
+                    {p.primary_category_id ? catMap.get(p.primary_category_id) || '—' : '—'}
+                  </td>
+                  <td style="font-size: 0.84rem;">
+                    <div>
+                      {p.price != null ? `${p.currency} ${p.price.toFixed(2)}` : '—'}
+                      {p.price_on_request && <span style="font-size: 0.74rem; color: var(--adm-muted);"> (Sob consulta)</span>}
+                    </div>
+                    {session?.role === 'admin' && p.cost_price != null && (
+                      <div style="font-size: 0.75rem; color: var(--adm-muted);">Custo: {p.currency} {p.cost_price.toFixed(2)}</div>
+                    )}
+                  </td>
+                  <td>
+                    <span class={`adm-badge ${p.stock_qty <= p.low_stock_threshold ? 'adm-badge-danger' : 'adm-badge-archived'}`}>
+                      {p.stock_qty} {p.unit}
+                    </span>
+                  </td>
+                  <td>
+                    <span class={`adm-badge adm-badge-${p.status}`}>
+                      {p.status === 'published' ? 'Publicado' : p.status === 'draft' ? 'Rascunho' : 'Arquivado'}
+                    </span>
+                  </td>
+                  <td style="text-align: right; white-space: nowrap;">
+                    <div style="display: inline-flex; gap: 0.35rem;">
+                      <a href={`/admin/products/${p.id}`} class="adm-btn adm-btn-sm">Editar</a>
+                      <a href={`/admin/preview/${p.id}`} target="_blank" class="adm-btn adm-btn-sm" title="Pré-visualizar">Preview ↗</a>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </form>
+
+    {result.totalPages > 1 && (
+      <div style="display: flex; justify-content: center; gap: 0.5rem; margin-top: 1.5rem;">
+        {Array.from({ length: result.totalPages }, (_, i) => i + 1).map((pNum) => {
+          const params = new URLSearchParams(Astro.url.searchParams);
+          params.set('page', String(pNum));
+          return (
+            <a
+              href={`/admin/products?${params.toString()}`}
+              class={`adm-btn adm-btn-sm ${pNum === result.page ? 'adm-btn-primary' : ''}`}
+            >
+              {pNum}
+            </a>
+          );
+        })}
+      </div>
+    )}
+  </div>
+</AdminLayout>

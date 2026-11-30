@@ -1,0 +1,130 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { loadDb, saveDb, recordAudit } from '../../lib/db/store';
+
+const session = (Astro.locals as any).user;
+let message = '';
+let error = '';
+
+if (Astro.request.method === 'POST') {
+  try {
+    const form = await Astro.request.formData();
+    const action = String(form.get('action') || 'create');
+    const db = loadDb();
+
+    if (action === 'delete') {
+      const id = Number(form.get('id'));
+      db.redirects = db.redirects.filter((r) => r.id !== id);
+      saveDb(db);
+      message = 'Redirecionamento removido.';
+    } else {
+      let from_path = String(form.get('from_path') || '').trim();
+      let to_path = String(form.get('to_path') || '').trim();
+      const status_code = Number(form.get('status_code') || 301) as 301 | 302 | 307 | 308 | 410;
+
+      if (!from_path.startsWith('/')) from_path = '/' + from_path;
+      if (status_code !== 410 && !to_path.startsWith('/') && !to_path.startsWith('https://')) {
+        to_path = '/' + to_path;
+      }
+
+      if (from_path === to_path) {
+        throw new Error('O caminho de origem e destino não podem ser iguais.');
+      }
+
+      const existing = db.redirects.find((r) => r.from_path === from_path);
+      if (existing) {
+        existing.to_path = to_path;
+        existing.status_code = status_code;
+        existing.is_active = true;
+      } else {
+        const nextId = db.redirects.reduce((max, r) => Math.max(max, r.id), 0) + 1;
+        db.redirects.push({
+          id: nextId,
+          from_path,
+          to_path,
+          status_code,
+          is_active: true,
+          created_at: new Date().toISOString(),
+        });
+      }
+      saveDb(db);
+      recordAudit({
+        actor_email: session?.email,
+        action: 'REDIRECT_UPSERT',
+        entity_type: 'redirect',
+        summary: `Redirect ${status_code}: ${from_path} -> ${to_path}`,
+      });
+      message = `Regra ${status_code} (${from_path} → ${to_path || '410 Gone'}) salva.`;
+    }
+  } catch (e) {
+    error = (e as Error).message;
+  }
+}
+
+const { redirects } = loadDb();
+---
+<AdminLayout title="Redirecionamentos 301 / 410 & Canonicalização" activeNav="redirects">
+  {message && <div class="adm-alert adm-alert-ok">{message}</div>}
+  {error && <div class="adm-alert adm-alert-err">{error}</div>}
+
+  <div class="adm-grid-2">
+    <div class="adm-card">
+      <h2 style="font-size: 1.08rem; margin-bottom: 0.5rem;">Regras Ativas</h2>
+      <p style="font-size: 0.82rem; color: var(--adm-muted); margin-bottom: 1rem;">
+        Sempre que o slug de um produto ou categoria é alterado no painel, um redirecionamento <strong>301</strong> é criado automaticamente aqui.
+      </p>
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead>
+            <tr>
+              <th>De (Origem)</th>
+              <th>Para (Destino)</th>
+              <th>Status</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {redirects.map((r) => (
+              <tr>
+                <td><code>{r.from_path}</code></td>
+                <td><code>{r.status_code === 410 ? '(Removido Permanentemente)' : r.to_path}</code></td>
+                <td><span class="adm-badge adm-badge-published">{r.status_code}</span></td>
+                <td>
+                  <form method="POST" style="display: inline;">
+                    <input type="hidden" name="action" value="delete" />
+                    <input type="hidden" name="id" value={r.id} />
+                    <button type="submit" class="adm-btn adm-btn-sm adm-btn-danger">Excluir</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="adm-card">
+      <h2 style="font-size: 1.08rem; margin-bottom: 1rem;">Criar Redirecionamento Manual</h2>
+      <form method="POST" style="display: flex; flex-direction: column; gap: 1rem;">
+        <input type="hidden" name="action" value="create" />
+        <label class="adm-label">
+          URL Antiga (Origem) *
+          <input type="text" name="from_path" class="adm-input" required placeholder="Ex.: /products/slug-antigo" />
+        </label>
+        <label class="adm-label">
+          URL Nova (Destino)
+          <input type="text" name="to_path" class="adm-input" placeholder="Ex.: /products/slug-novo" />
+        </label>
+        <label class="adm-label">
+          Código HTTP
+          <select name="status_code" class="adm-select">
+            <option value="301">301 — Movido Permanentemente (Recomendado para SEO)</option>
+            <option value="302">302 — Redirecionamento Temporário</option>
+            <option value="410">410 — Gone (Produto Descontinuado Sem Substituto)</option>
+          </select>
+        </label>
+        <button type="submit" class="adm-btn adm-btn-primary">Salvar Regra</button>
+      </form>
+    </div>
+  </div>
+</AdminLayout>

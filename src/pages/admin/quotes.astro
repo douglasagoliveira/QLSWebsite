@@ -1,0 +1,112 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { loadDb, saveDb, recordAudit } from '../../lib/db/store';
+
+const session = (Astro.locals as any).user;
+let message = '';
+
+if (Astro.request.method === 'POST' && session?.role !== 'viewer') {
+  const form = await Astro.request.formData();
+  const qid = Number(form.get('id'));
+  const status = String(form.get('status') || 'in_review') as any;
+  const internal_notes = String(form.get('internal_notes') || '');
+
+  const db = loadDb();
+  const quote = db.quotes.find((q) => q.id === qid);
+  if (quote) {
+    quote.status = status;
+    quote.internal_notes = internal_notes;
+    quote.updated_at = new Date().toISOString();
+    saveDb(db);
+    recordAudit({
+      actor_email: session?.email,
+      action: 'QUOTE_UPDATE',
+      entity_type: 'quote',
+      entity_id: qid,
+      summary: `Orçamento ${quote.reference} atualizado para status "${status}".`,
+    });
+    message = `Orçamento ${quote.reference} atualizado.`;
+  }
+}
+
+const db = loadDb();
+const quotes = [...db.quotes].sort((a, b) => b.id - a.id);
+---
+<AdminLayout title="Solicitações de Orçamento (My List Leads)" activeNav="quotes">
+  {message && <div class="adm-alert adm-alert-ok">{message}</div>}
+
+  <div class="adm-card">
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>Referência</th>
+            <th>Cliente & Contato</th>
+            <th>Tipo / Prazo</th>
+            <th>Produtos na Lista</th>
+            <th>Mensagem</th>
+            <th>Status & Notas</th>
+          </tr>
+        </thead>
+        <tbody>
+          {quotes.map((q) => (
+            <tr>
+              <td>
+                <strong style="color: var(--adm-gold);">{q.reference}</strong>
+                <div style="font-size: 0.76rem; color: var(--adm-muted);">
+                  {new Date(q.created_at).toLocaleDateString('pt-BR')}
+                </div>
+              </td>
+              <td>
+                <div style="font-weight: 600;">{q.name}</div>
+                <div style="font-size: 0.82rem; color: var(--adm-muted);">{q.email}</div>
+                {q.phone && <div style="font-size: 0.8rem; color: var(--adm-muted);">{q.phone}</div>}
+              </td>
+              <td style="font-size: 0.84rem;">
+                <div>{q.project_type}</div>
+                {q.profile && <div style="color: var(--adm-muted); font-size: 0.78rem;">{q.profile}</div>}
+                {q.timeframe && <div style="color: var(--adm-gold); font-size: 0.76rem;">{q.timeframe}</div>}
+              </td>
+              <td>
+                {q.items && q.items.length > 0 ? (
+                  <ul style="list-style: none; font-size: 0.82rem; display: flex; flex-direction: column; gap: 0.2rem;">
+                    {q.items.map((it) => (
+                      <li>
+                        <code>{it.sku_snapshot}</code> — {it.name_snapshot} ({it.quantity}x)
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span style="color: var(--adm-muted); font-size: 0.8rem;">Sem lista</span>
+                )}
+              </td>
+              <td style="font-size: 0.84rem; max-width: 260px;">{q.message || '—'}</td>
+              <td>
+                <form method="POST" style="display: flex; flex-direction: column; gap: 0.45rem; min-width: 200px;">
+                  <input type="hidden" name="id" value={q.id} />
+                  <select name="status" class="adm-select" style="padding: 0.4rem 0.6rem; font-size: 0.82rem;">
+                    <option value="new" selected={q.status === 'new'}>Novo</option>
+                    <option value="in_review" selected={q.status === 'in_review'}>Em Análise</option>
+                    <option value="sent" selected={q.status === 'sent'}>Proposta Enviada</option>
+                    <option value="won" selected={q.status === 'won'}>Fechado (Won)</option>
+                    <option value="lost" selected={q.status === 'lost'}>Perdido</option>
+                    <option value="spam" selected={q.status === 'spam'}>Spam</option>
+                  </select>
+                  <input
+                    type="text"
+                    name="internal_notes"
+                    value={q.internal_notes || ''}
+                    placeholder="Nota interna..."
+                    class="adm-input"
+                    style="padding: 0.4rem 0.6rem; font-size: 0.8rem;"
+                  />
+                  <button type="submit" class="adm-btn adm-btn-sm adm-btn-primary">Salvar</button>
+                </form>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</AdminLayout>

@@ -1,0 +1,133 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { loadDb, saveDb, recordAudit } from '../../lib/db/store';
+
+const session = (Astro.locals as any).user;
+let message = '';
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const db = loadDb();
+
+  db.settings.commerce_mode = (form.get('commerce_mode') as any) || 'quote_only';
+  db.settings.company = {
+    name: String(form.get('company_name') || 'QLS — Quantum Lighting Solutions'),
+    locality: String(form.get('locality') || 'Sydney'),
+    region: String(form.get('region') || 'NSW'),
+    country: String(form.get('country') || 'AU'),
+    email: String(form.get('email') || 'hello@qls.com.au'),
+    phone: String(form.get('phone') || '+61 2 8000 0000'),
+    social: {
+      instagram: String(form.get('instagram') || ''),
+      linkedin: String(form.get('linkedin') || ''),
+    },
+  };
+  db.settings.seo_defaults = {
+    site_url: String(form.get('site_url') || 'https://qls.com.au').replace(/\/+$/, ''),
+    title_template: String(form.get('title_template') || '%s | QLS — Quantum Lighting Solutions'),
+    default_description: String(form.get('default_description') || ''),
+    default_og_image: String(form.get('default_og_image') || '/img/living.jpg'),
+    locale: String(form.get('locale') || 'en_AU'),
+    currency: String(form.get('currency') || 'AUD'),
+  };
+
+  saveDb(db);
+  recordAudit({
+    actor_email: session?.email,
+    action: 'SETTINGS_UPDATE',
+    entity_type: 'settings',
+    summary: 'Configurações globais da loja e SEO atualizadas.',
+  });
+  message = 'Configurações globais salvas com sucesso.';
+}
+
+const { settings } = loadDb();
+---
+<AdminLayout title="Configurações Globais & SEO Padrão" activeNav="settings">
+  {message && <div class="adm-alert adm-alert-ok">{message}</div>}
+
+  <form method="POST" class="adm-grid-2">
+    <div class="adm-card" style="display: flex; flex-direction: column; gap: 1rem;">
+      <h2 style="font-size: 1.1rem;">Modo Comercial & Dados da Empresa</h2>
+      <label class="adm-label">
+        Modo de Operação do E-commerce
+        <select name="commerce_mode" class="adm-select">
+          <option value="quote_only" selected={settings.commerce_mode === 'quote_only'}>Somente Orçamento (Quote Only — Atual)</option>
+          <option value="hybrid" selected={settings.commerce_mode === 'hybrid'}>Híbrido (Exibir Preços + Lista de Orçamento)</option>
+          <option value="direct_sale" selected={settings.commerce_mode === 'direct_sale'}>Venda Direta Online</option>
+        </select>
+      </label>
+      <label class="adm-label">
+        Nome da Marca (Schema.org Organization)
+        <input type="text" name="company_name" value={settings.company.name} class="adm-input" required />
+      </label>
+      <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
+        <label class="adm-label">
+          Cidade
+          <input type="text" name="locality" value={settings.company.locality} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Estado
+          <input type="text" name="region" value={settings.company.region} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          País
+          <input type="text" name="country" value={settings.company.country} class="adm-input" />
+        </label>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+        <label class="adm-label">
+          E-mail Comercial
+          <input type="email" name="email" value={settings.company.email} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Telefone / WhatsApp
+          <input type="text" name="phone" value={settings.company.phone} class="adm-input" />
+        </label>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+        <label class="adm-label">
+          Instagram URL
+          <input type="url" name="instagram" value={settings.company.social.instagram || ''} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          LinkedIn URL
+          <input type="url" name="linkedin" value={settings.company.social.linkedin || ''} class="adm-input" />
+        </label>
+      </div>
+    </div>
+
+    <div class="adm-card" style="display: flex; flex-direction: column; gap: 1rem;">
+      <h2 style="font-size: 1.1rem;">Padrões de SEO Técnico & Sitemap</h2>
+      <label class="adm-label">
+        URL Canônica do Site (usada no Sitemap XML, Robots.txt e JSON-LD)
+        <input type="url" name="site_url" value={settings.seo_defaults.site_url} class="adm-input" required />
+      </label>
+      <label class="adm-label">
+        Template de Meta Title (%s = título da página)
+        <input type="text" name="title_template" value={settings.seo_defaults.title_template} class="adm-input" />
+      </label>
+      <label class="adm-label">
+        Meta Description Padrão
+        <textarea name="default_description" rows="3" class="adm-textarea">{settings.seo_defaults.default_description}</textarea>
+      </label>
+      <label class="adm-label">
+        Imagem Open Graph Padrão
+        <input type="text" name="default_og_image" value={settings.seo_defaults.default_og_image} class="adm-input" />
+      </label>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+        <label class="adm-label">
+          Locale
+          <input type="text" name="locale" value={settings.seo_defaults.locale} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Moeda Padrão (ISO 4217)
+          <input type="text" name="currency" value={settings.seo_defaults.currency} class="adm-input" />
+        </label>
+      </div>
+      <div style="margin-top: auto; padding-top: 1rem;">
+        <button type="submit" class="adm-btn adm-btn-primary" style="width: 100%;">Salvar Configurações</button>
+      </div>
+    </div>
+  </form>
+</AdminLayout>

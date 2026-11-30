@@ -1,0 +1,1166 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import {
+  duplicateProduct,
+  getAttributes,
+  getCategories,
+  getProductById,
+  loadDb,
+  restoreProduct,
+  softDeleteProduct,
+  upsertProduct,
+} from '../../../lib/db/store';
+import type { ProductFile, ProductImage, ProductLink, ProductVariant } from '../../../types/catalog';
+
+const session = (Astro.locals as any).user;
+const role = session?.role || 'admin';
+const idParam = Astro.params.id;
+const isNew = idParam === 'new' || !idParam;
+let productId = isNew ? undefined : Number(idParam);
+
+let message = Astro.url.searchParams.get('msg') || '';
+let error = '';
+
+if (Astro.request.method === 'POST' && role !== 'viewer') {
+  try {
+    const form = await Astro.request.formData();
+    const action = String(form.get('form_action') || 'save');
+
+    if (action === 'duplicate' && productId) {
+      const copy = duplicateProduct(productId, session?.email, role);
+      return Astro.redirect(`/admin/products/${copy.id}?msg=${encodeURIComponent('Cópia criada com sucesso!')}`);
+    }
+    if (action === 'trash' && productId) {
+      softDeleteProduct(productId, session?.email);
+      return Astro.redirect(`/admin/products?msg=${encodeURIComponent('Produto movido para a lixeira.')}`);
+    }
+    if (action === 'restore' && productId) {
+      restoreProduct(productId, session?.email);
+      message = 'Produto restaurado da lixeira.';
+    } else {
+      const allAttrs = getAttributes();
+      const extraSpecs: Record<string, any> = {};
+      for (const attr of allAttrs) {
+        const val = form.get(`attr_${attr.key}`);
+        if (val !== null && String(val).trim() !== '') {
+          extraSpecs[attr.key] = String(val).trim();
+        }
+      }
+
+      // Parse custom key=value lines added dynamically by user
+      const customExtraRaw = String(form.get('custom_extra_lines') || '').trim();
+      if (customExtraRaw) {
+        customExtraRaw.split('\n').forEach((line) => {
+          const eq = line.indexOf('=');
+          if (eq > 0) {
+            const k = line.slice(0, eq).trim();
+            const v = line.slice(eq + 1).trim();
+            if (k && v) extraSpecs[k] = v;
+          }
+        });
+      }
+
+      // Parse Gallery JSON or build from main + application + extra gallery lines
+      const featUrl = String(form.get('featured_image_url') || '/img/products/qls-seamless-cob-led-strip-light.jpg').trim();
+      const featAlt = String(form.get('featured_image_alt') || form.get('name') || 'QLS Product').trim();
+      const appUrl = String(form.get('application_image_url') || '/img/living.jpg').trim();
+      const appAlt = String(form.get('application_image_alt') || `${form.get('name')} application`).trim();
+      const appPos = String(form.get('application_focal_pos') || '50% 50%').trim();
+
+      const images: ProductImage[] = [
+        {
+          id: 1,
+          product_id: productId || 0,
+          variant_id: null,
+          url: featUrl,
+          alt: featAlt,
+          caption: String(form.get('featured_image_caption') || '').trim() || null,
+          kind: 'main',
+          focal_point: '50% 50%',
+          width: 900,
+          height: 900,
+          position: 1,
+        },
+        {
+          id: 2,
+          product_id: productId || 0,
+          variant_id: null,
+          url: appUrl,
+          alt: appAlt,
+          caption: 'Space Application',
+          kind: 'application',
+          focal_point: appPos,
+          width: 1200,
+          height: 900,
+          position: 2,
+        },
+      ];
+
+      const galleryLines = String(form.get('gallery_lines') || '').trim();
+      if (galleryLines) {
+        galleryLines.split('\n').forEach((line, idx) => {
+          const [u, a, cap] = line.split('|').map((s) => (s || '').trim());
+          if (u) {
+            images.push({
+              id: idx + 3,
+              product_id: productId || 0,
+              variant_id: null,
+              url: u,
+              alt: a || featAlt,
+              caption: cap || null,
+              kind: 'gallery',
+              focal_point: '50% 50%',
+              width: 900,
+              height: 900,
+              position: idx + 3,
+            });
+          }
+        });
+      }
+
+      // Parse Files (PDF datasheets, manuals)
+      const files: ProductFile[] = [];
+      const filesLines = String(form.get('files_lines') || '').trim();
+      if (filesLines) {
+        filesLines.split('\n').forEach((line, idx) => {
+          const [title, url, kind] = line.split('|').map((s) => (s || '').trim());
+          if (url) {
+            files.push({
+              id: idx + 1,
+              product_id: productId || 0,
+              kind: (kind as any) || 'datasheet',
+              title: title || 'Datasheet PDF',
+              url,
+              position: idx + 1,
+            });
+          }
+        });
+      }
+
+      // Parse Links / Videos
+      const links: ProductLink[] = [];
+      const linksLines = String(form.get('links_lines') || '').trim();
+      if (linksLines) {
+        linksLines.split('\n').forEach((line, idx) => {
+          const [title, url, kind] = line.split('|').map((s) => (s || '').trim());
+          if (url) {
+            links.push({
+              id: idx + 1,
+              product_id: productId || 0,
+              kind: (kind as any) || 'video',
+              title: title || 'Product Video',
+              url,
+              position: idx + 1,
+            });
+          }
+        });
+      }
+
+      // Parse Variants
+      const variants: ProductVariant[] = [];
+      const variantsLines = String(form.get('variants_lines') || '').trim();
+      if (variantsLines) {
+        variantsLines.split('\n').forEach((line, idx) => {
+          const [vSku, vOptsRaw, vPrice, vStock, vGtin] = line.split('|').map((s) => (s || '').trim());
+          if (vSku) {
+            const opts: Record<string, string> = {};
+            if (vOptsRaw) {
+              vOptsRaw.split(';').forEach((pair) => {
+                const eq = pair.indexOf('=');
+                if (eq > 0) opts[pair.slice(0, eq).trim()] = pair.slice(eq + 1).trim();
+              });
+            }
+            variants.push({
+              id: idx + 1,
+              product_id: productId || 0,
+              sku: vSku,
+              options: opts,
+              price: vPrice ? Number(vPrice) : null,
+              sale_price: null,
+              stock_qty: vStock ? Number(vStock) : 15,
+              gtin: vGtin || null,
+              image_url: featUrl,
+              position: idx + 1,
+              is_active: true,
+            });
+          }
+        });
+      }
+
+      const categoryIds = form.getAll('category_ids').map(Number).filter(Boolean);
+      const primaryCategoryId = Number(form.get('primary_category_id') || categoryIds[0] || 1);
+
+      const saved = upsertProduct(
+        {
+          sku: String(form.get('sku') || '').trim(),
+          name: String(form.get('name') || '').trim(),
+          slug: String(form.get('slug') || '').trim(),
+          subtitle: String(form.get('subtitle') || '').trim() || null,
+          brand: String(form.get('brand') || 'QLS').trim(),
+          manufacturer: String(form.get('manufacturer') || 'LEDYi Lighting').trim(),
+          model: String(form.get('model') || '').trim() || null,
+          status: (form.get('status') as any) || 'draft',
+          product_type: variants.length > 0 ? 'variable' : ((form.get('product_type') as any) || 'simple'),
+          is_featured: form.get('is_featured') === 'on',
+          is_new: form.get('is_new') === 'on',
+          position: Number(form.get('position') || 1),
+          short_description: String(form.get('short_description') || '').trim() || null,
+          description: String(form.get('description') || '').trim() || null,
+          highlights: String(form.get('highlights') || '')
+            .split('|')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          applications: String(form.get('applications') || '').trim() || null,
+          tags: String(form.get('tags') || '')
+            .split('|')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          primary_category_id: primaryCategoryId,
+          category_ids: categoryIds,
+          currency: String(form.get('currency') || 'AUD').trim(),
+          price: form.get('price') ? Number(form.get('price')) : null,
+          sale_price: form.get('sale_price') ? Number(form.get('sale_price')) : null,
+          sale_starts_at: String(form.get('sale_starts_at') || '').trim() || null,
+          sale_ends_at: String(form.get('sale_ends_at') || '').trim() || null,
+          cost_price: role === 'admin' && form.get('cost_price') ? Number(form.get('cost_price')) : undefined,
+          price_on_request: form.get('price_on_request') === 'on',
+          purchasable_online: form.get('purchasable_online') === 'on',
+          installment_note: String(form.get('installment_note') || '').trim() || null,
+          tax_class: (form.get('tax_class') as any) || 'standard',
+          min_order_qty: Number(form.get('min_order_qty') || 1),
+          sold_by_length: form.get('sold_by_length') === 'on',
+          unit: String(form.get('unit') || 'unit').trim(),
+          track_inventory: form.get('track_inventory') === 'on',
+          stock_qty: Number(form.get('stock_qty') || 0),
+          low_stock_threshold: Number(form.get('low_stock_threshold') || 5),
+          availability: (form.get('availability') as any) || 'in_stock',
+          backorder_policy: (form.get('backorder_policy') as any) || 'deny',
+          lead_time_days: form.get('lead_time_days') ? Number(form.get('lead_time_days')) : null,
+          shipping_notes: String(form.get('shipping_notes') || '').trim() || null,
+          weight_g: form.get('weight_g') ? Number(form.get('weight_g')) : null,
+          height_mm: form.get('height_mm') ? Number(form.get('height_mm')) : null,
+          width_mm: form.get('width_mm') ? Number(form.get('width_mm')) : null,
+          length_mm: form.get('length_mm') ? Number(form.get('length_mm')) : null,
+          gtin: String(form.get('gtin') || '').trim() || null,
+          mpn: String(form.get('mpn') || '').trim() || null,
+          featured_image_url: featUrl,
+          featured_image_alt: featAlt,
+          application_image_url: appUrl,
+          application_image_alt: appAlt,
+          application_focal_pos: appPos,
+          datasheet_url: String(form.get('datasheet_url') || '').trim() || null,
+          video_url: String(form.get('video_url') || '').trim() || null,
+          images,
+          files,
+          links,
+          variants,
+          specs: {
+            cct_min: form.get('cct_min') ? Number(form.get('cct_min')) : null,
+            cct_max: form.get('cct_max') ? Number(form.get('cct_max')) : null,
+            cri: form.get('cri') ? Number(form.get('cri')) : null,
+            lumens_per_m: form.get('lumens_per_m') ? Number(form.get('lumens_per_m')) : null,
+            watts_per_m: form.get('watts_per_m') ? Number(form.get('watts_per_m')) : null,
+            voltage: String(form.get('voltage') || '').trim() || null,
+            ip_rating: String(form.get('ip_rating') || '').trim() || null,
+            beam_angle_deg: form.get('beam_angle_deg') ? Number(form.get('beam_angle_deg')) : null,
+            dimmable: form.get('dimmable') === 'on',
+            dimming_protocol: String(form.get('dimming_protocol') || '')
+              .split('|')
+              .map((s) => s.trim())
+              .filter(Boolean),
+            led_density_per_m: form.get('led_density_per_m') ? Number(form.get('led_density_per_m')) : null,
+            cut_length_mm: form.get('cut_length_mm') ? Number(form.get('cut_length_mm')) : null,
+            material: String(form.get('material') || '').trim() || null,
+            finish: String(form.get('finish') || '').trim() || null,
+            lifespan_hours: form.get('lifespan_hours') ? Number(form.get('lifespan_hours')) : null,
+            warranty_years: form.get('warranty_years') ? Number(form.get('warranty_years')) : null,
+            certifications: String(form.get('certifications') || '')
+              .split('|')
+              .map((s) => s.trim())
+              .filter(Boolean),
+            compliance_notes: String(form.get('compliance_notes') || '').trim() || null,
+            extra: extraSpecs,
+          },
+          seo_title: String(form.get('seo_title') || '').trim().slice(0, 70) || null,
+          seo_description: String(form.get('seo_description') || '').trim().slice(0, 170) || null,
+          focus_keyword: String(form.get('focus_keyword') || '').trim() || null,
+          seo_keywords: String(form.get('seo_keywords') || '')
+            .split('|')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          canonical_url: String(form.get('canonical_url') || '').trim() || null,
+          og_title: String(form.get('og_title') || '').trim() || null,
+          og_description: String(form.get('og_description') || '').trim() || null,
+          og_image_url: String(form.get('og_image_url') || '').trim() || null,
+          twitter_card: (form.get('twitter_card') as any) || 'summary_large_image',
+          noindex: form.get('noindex') === 'on',
+          nofollow: form.get('nofollow') === 'on',
+        },
+        session?.email,
+        role,
+        productId
+      );
+
+      if (isNew) {
+        return Astro.redirect(`/admin/products/${saved.id}?msg=${encodeURIComponent('Produto cadastrado com sucesso!')}`);
+      }
+      productId = saved.id;
+      message = 'Alterações do produto salvas com sucesso!';
+    }
+  } catch (e) {
+    error = (e as Error).message;
+  }
+}
+
+const existing = productId ? getProductById(productId, role, true) : null;
+if (!isNew && !existing) {
+  return Astro.redirect('/admin/products');
+}
+
+const p = existing || {
+  id: 0,
+  sku: '',
+  slug: '',
+  name: '',
+  subtitle: '',
+  brand: 'QLS',
+  manufacturer: 'LEDYi Lighting',
+  model: '',
+  status: 'draft',
+  product_type: 'simple',
+  is_featured: false,
+  is_new: true,
+  position: 1,
+  short_description: '',
+  description: '',
+  highlights: ['CRI 95+', 'No visible dots', '5-year warranty'],
+  applications: 'Living rooms, coves, joinery',
+  tags: ['Architectural', 'Seamless'],
+  primary_category_id: 1,
+  category_ids: [1],
+  currency: 'AUD',
+  price: 95,
+  sale_price: null,
+  sale_starts_at: null,
+  sale_ends_at: null,
+  cost_price: 45,
+  price_on_request: true,
+  purchasable_online: false,
+  installment_note: '',
+  tax_class: 'standard',
+  min_order_qty: 1,
+  sold_by_length: true,
+  unit: 'm',
+  track_inventory: true,
+  stock_qty: 25,
+  low_stock_threshold: 5,
+  availability: 'in_stock',
+  backorder_policy: 'allow',
+  lead_time_days: 7,
+  shipping_notes: '',
+  weight_g: 350,
+  height_mm: 12,
+  width_mm: 12,
+  length_mm: 5000,
+  gtin: '',
+  mpn: '',
+  featured_image_url: '/img/products/qls-seamless-cob-led-strip-light.jpg',
+  featured_image_alt: '',
+  application_image_url: '/img/living.jpg',
+  application_image_alt: '',
+  application_focal_pos: '50% 50%',
+  datasheet_url: '',
+  video_url: '',
+  images: [],
+  files: [],
+  links: [],
+  specs: {
+    cct_min: 2700,
+    cct_max: 6500,
+    cri: 95,
+    lumens_per_m: 950,
+    watts_per_m: 12,
+    voltage: '24V DC',
+    ip_rating: 'IP67',
+    beam_angle_deg: 120,
+    dimmable: true,
+    dimming_protocol: ['DALI', '0-10V', 'TRIAC'],
+    led_density_per_m: 480,
+    cut_length_mm: 25,
+    material: 'Silicone / Aluminium',
+    finish: 'Milky White',
+    lifespan_hours: 50000,
+    warranty_years: 5,
+    certifications: ['RCM', 'CE'],
+    compliance_notes: 'RCM compliant per AS/NZS 60598.1.',
+    extra: {},
+  },
+  variants: [],
+  related_product_ids: [],
+  accessory_product_ids: [],
+  seo_title: '',
+  seo_description: '',
+  focus_keyword: '',
+  seo_keywords: [],
+  canonical_url: '',
+  og_title: '',
+  og_description: '',
+  og_image_url: '',
+  twitter_card: 'summary_large_image',
+  noindex: false,
+  nofollow: false,
+};
+
+const categories = getCategories({ includeInactive: true });
+const attributes = getAttributes();
+const db = loadDb();
+const productHistory = productId
+  ? db.audit_log.filter((l) => l.entity_type === 'product' && l.entity_id === String(productId))
+  : [];
+
+const galleryLinesStr = (p.images || [])
+  .filter((img) => img.kind === 'gallery' || img.kind === 'detail')
+  .map((img) => `${img.url} | ${img.alt} | ${img.caption || ''}`)
+  .join('\n');
+
+const filesLinesStr = (p.files || [])
+  .map((f) => `${f.title} | ${f.url} | ${f.kind}`)
+  .join('\n');
+
+const linksLinesStr = (p.links || [])
+  .map((l) => `${l.title} | ${l.url} | ${l.kind}`)
+  .join('\n');
+
+const variantsLinesStr = (p.variants || [])
+  .map((v) => {
+    const opts = Object.entries(v.options || {})
+      .map(([k, val]) => `${k}=${val}`)
+      .join(';');
+    return `${v.sku} | ${opts} | ${v.price ?? ''} | ${v.stock_qty ?? 20} | ${v.gtin ?? ''}`;
+  })
+  .join('\n');
+---
+<AdminLayout title={isNew ? 'Cadastrar Novo Produto' : `Editar: ${p.name} (${p.sku})`} activeNav="products">
+  {message && <div class="adm-alert adm-alert-ok">{message}</div>}
+  {error && <div class="adm-alert adm-alert-err">{error}</div>}
+
+  <style>
+    .tab-bar {
+      display: flex;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+      margin-bottom: 1.5rem;
+      border-bottom: 1px solid var(--adm-border);
+      padding-bottom: 0.75rem;
+    }
+    .tab-btn {
+      padding: 0.55rem 1rem;
+      border-radius: 9px;
+      border: 1px solid var(--adm-border);
+      background: var(--adm-surface);
+      color: var(--adm-muted);
+      font-family: inherit;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--adm-gold-soft);
+      color: var(--adm-gold);
+      border-color: var(--adm-gold);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .field-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+    }
+    .field-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1rem;
+    }
+    .serp-preview {
+      background: #fff;
+      color: #202124;
+      padding: 1.1rem 1.35rem;
+      border-radius: 12px;
+      max-width: 620px;
+      font-family: Arial, sans-serif;
+    }
+    .serp-url { font-size: 0.8rem; color: #4d5156; margin-bottom: 0.2rem; }
+    .serp-title { font-size: 1.15rem; color: #1a0dab; font-weight: 500; margin-bottom: 0.25rem; }
+    .serp-desc { font-size: 0.86rem; color: #4d5156; line-height: 1.45; }
+  </style>
+
+  <form method="POST" id="product-form">
+    <div class="adm-card" style="margin-bottom: 1.25rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem;">
+      <div style="display: flex; align-items: center; gap: 0.75rem;">
+        <a href="/admin/products" class="adm-btn adm-btn-sm">← Voltar à Lista</a>
+        {!isNew && (
+          <span class={`adm-badge adm-badge-${p.status}`}>
+            {p.status === 'published' ? 'Publicado' : p.status === 'draft' ? 'Rascunho' : 'Arquivado'}
+          </span>
+        )}
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+        {!isNew && (
+          <>
+            <a href={`/admin/preview/${p.id}`} target="_blank" class="adm-btn adm-btn-sm">Pré-visualizar ↗</a>
+            <button type="submit" name="form_action" value="duplicate" class="adm-btn adm-btn-sm">Duplicar Produto</button>
+            <button type="submit" name="form_action" value="trash" class="adm-btn adm-btn-sm adm-btn-danger">Mover p/ Lixeira</button>
+          </>
+        )}
+        <button type="submit" name="form_action" value="save" class="adm-btn adm-btn-primary">
+          {isNew ? 'Criar Produto' : 'Salvar Alterações'}
+        </button>
+      </div>
+    </div>
+
+    <div class="tab-bar" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="geral">1. Geral & Identificação</button>
+      <button type="button" class="tab-btn" data-tab="comercial">2. Preços & Comercial</button>
+      <button type="button" class="tab-btn" data-tab="estoque">3. Estoque & Logística</button>
+      <button type="button" class="tab-btn" data-tab="midia">4. Imagens, PDFs & Vídeos</button>
+      <button type="button" class="tab-btn" data-tab="tecnico">5. Características Técnicas & Variações ({p.variants?.length || 0})</button>
+      <button type="button" class="tab-btn" data-tab="seo">6. SEO On-Page & Open Graph</button>
+      {!isNew && <button type="button" class="tab-btn" data-tab="historico">7. Histórico ({productHistory.length})</button>}
+    </div>
+
+    <!-- ABA 1: GERAL & IDENTIFICAÇÃO -->
+    <section class="tab-panel active adm-card" id="tab-geral">
+      <h2 style="font-size: 1.1rem; margin-bottom: 1rem;">Identificação e Informações Gerais</h2>
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Nome do Produto *
+          <input type="text" name="name" id="fld-name" value={p.name} class="adm-input" required />
+        </label>
+        <label class="adm-label">
+          SKU / Código Interno *
+          <input type="text" name="sku" value={p.sku} class="adm-input" required placeholder="Ex.: NA-S1220" />
+        </label>
+        <label class="adm-label">
+          URL Amigável (Slug) *
+          <input type="text" name="slug" id="fld-slug" value={p.slug} class="adm-input" placeholder="Gerado automaticamente se vazio" />
+        </label>
+      </div>
+
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Subtítulo / Série
+          <input type="text" name="subtitle" value={p.subtitle || ''} class="adm-input" placeholder="Ex.: AC Neon · Side Bend · IP67" />
+        </label>
+        <label class="adm-label">
+          Código de Barras (EAN / GTIN)
+          <input type="text" name="gtin" value={p.gtin || ''} class="adm-input" placeholder="8 a 14 dígitos numéricos" />
+        </label>
+        <label class="adm-label">
+          Status de Publicação *
+          <select name="status" class="adm-select">
+            <option value="draft" selected={p.status === 'draft'}>Rascunho (Invisível na loja)</option>
+            <option value="published" selected={p.status === 'published'}>Publicado (Visível na loja)</option>
+            <option value="archived" selected={p.status === 'archived'}>Arquivado</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Marca
+          <input type="text" name="brand" value={p.brand} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Fabricante
+          <input type="text" name="manufacturer" value={p.manufacturer} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Modelo / MPN
+          <input type="text" name="model" value={p.model || ''} class="adm-input" />
+        </label>
+      </div>
+
+      <div class="field-grid-2" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Categoria Principal * (Define Breadcrumb e URL Canonical)
+          <select name="primary_category_id" class="adm-select" required>
+            {categories.map((c) => (
+              <option value={c.id} selected={p.primary_category_id === c.id}>
+                {c.parent_id ? `↳ ${c.name}` : c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label class="adm-label">
+          Subcategorias / Categorias Adicionais (Ctrl+Clique para múltiplas)
+          <select name="category_ids" class="adm-select" multiple style="height: 92px;">
+            {categories.map((c) => (
+              <option value={c.id} selected={p.category_ids?.includes(c.id)}>
+                {c.parent_id ? `↳ ${c.name}` : c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Destaques do Card (separados por |)
+          <input type="text" name="highlights" value={(p.highlights || []).join(' | ')} class="adm-input" placeholder="IP67 | CRI 95+ | 5-year warranty" />
+        </label>
+        <label class="adm-label">
+          Tags e Palavras-Chave (separadas por |)
+          <input type="text" name="tags" value={(p.tags || []).join(' | ')} class="adm-input" placeholder="Seamless | Silicone | AC Neon" />
+        </label>
+        <label class="adm-label">
+          Aplicações Recomendadas
+          <input type="text" name="applications" value={p.applications || ''} class="adm-input" placeholder="Coves, niches, joinery, facades" />
+        </label>
+      </div>
+
+      <div style="display: flex; gap: 1.75rem; flex-wrap: wrap; margin-bottom: 1rem; padding: 0.75rem 1rem; background: var(--adm-bg); border-radius: 10px;">
+        <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer;">
+          <input type="checkbox" name="is_featured" checked={p.is_featured} />
+          <strong>Produto em Destaque (Exibir na Home)</strong>
+        </label>
+        <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer;">
+          <input type="checkbox" name="is_new" checked={p.is_new} />
+          <strong>Produto Novo / Lançamento</strong>
+        </label>
+        <label style="display: flex; align-items: center; gap: 0.45rem;">
+          Ordem de exibição:
+          <input type="number" name="position" value={p.position} class="adm-input" style="width: 90px; padding: 0.3rem 0.5rem;" />
+        </label>
+      </div>
+
+      <label class="adm-label" style="margin-bottom: 1rem;">
+        Descrição Curta * (Resumo exibido no card e fallback de SEO)
+        <textarea name="short_description" rows="2" class="adm-textarea">{p.short_description || ''}</textarea>
+      </label>
+
+      <label class="adm-label">
+        Descrição Completa (Suporta HTML semântico / parágrafos)
+        <textarea name="description" rows="6" class="adm-textarea">{p.description || ''}</textarea>
+      </label>
+    </section>
+
+    <!-- ABA 2: PREÇOS & CONDIÇÕES COMERCIAIS -->
+    <section class="tab-panel adm-card" id="tab-comercial">
+      <h2 style="font-size: 1.1rem; margin-bottom: 1rem;">Preços e Condições Comerciais</h2>
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Moeda
+          <input type="text" name="currency" value={p.currency} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Preço de Venda
+          <input type="number" step="0.01" name="price" value={p.price ?? ''} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Preço Promocional
+          <input type="number" step="0.01" name="sale_price" value={p.sale_price ?? ''} class="adm-input" />
+        </label>
+      </div>
+
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Início da Promoção
+          <input type="datetime-local" name="sale_starts_at" value={p.sale_starts_at ? p.sale_starts_at.slice(0, 16) : ''} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Término da Promoção
+          <input type="datetime-local" name="sale_ends_at" value={p.sale_ends_at ? p.sale_ends_at.slice(0, 16) : ''} class="adm-input" />
+        </label>
+        {role === 'admin' ? (
+          <label class="adm-label" style="color: var(--adm-gold);">
+            🔒 Preço de Custo (Restrito ao Admin)
+            <input type="number" step="0.01" name="cost_price" value={p.cost_price ?? ''} class="adm-input" />
+          </label>
+        ) : (
+          <div class="adm-label">
+            🔒 Preço de Custo
+            <div style="padding: 0.65rem; background: var(--adm-bg); border-radius: 10px; font-size: 0.82rem; color: var(--adm-muted);">
+              Oculto para o perfil {role}.
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Condições de Parcelamento / Nota Comercial
+          <input type="text" name="installment_note" value={p.installment_note || ''} class="adm-input" placeholder="Ex.: Até 3x sem juros ou condições trade" />
+        </label>
+        <label class="adm-label">
+          Unidade de Venda
+          <select name="unit" class="adm-select">
+            <option value="unit" selected={p.unit === 'unit'}>Unidade (unit)</option>
+            <option value="m" selected={p.unit === 'm'}>Metro Linear (m)</option>
+            <option value="roll" selected={p.unit === 'roll'}>Rolo (roll)</option>
+            <option value="set" selected={p.unit === 'set'}>Kit / Conjunto (set)</option>
+          </select>
+        </label>
+        <label class="adm-label">
+          Quantidade Mínima de Pedido
+          <input type="number" step="0.5" name="min_order_qty" value={p.min_order_qty} class="adm-input" />
+        </label>
+      </div>
+
+      <div style="display: flex; gap: 1.75rem; flex-wrap: wrap; padding: 0.75rem 1rem; background: var(--adm-bg); border-radius: 10px;">
+        <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer;">
+          <input type="checkbox" name="price_on_request" checked={p.price_on_request} />
+          <strong>Exibir "Price on request" (Modo Orçamento)</strong>
+        </label>
+        <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer;">
+          <input type="checkbox" name="sold_by_length" checked={p.sold_by_length} />
+          <strong>Vendido sob medida / por metro</strong>
+        </label>
+        <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer;">
+          <input type="checkbox" name="purchasable_online" checked={p.purchasable_online} />
+          <strong>Liberado para compra direta online</strong>
+        </label>
+      </div>
+    </section>
+
+    <!-- ABA 3: ESTOQUE & LOGÍSTICA -->
+    <section class="tab-panel adm-card" id="tab-estoque">
+      <h2 style="font-size: 1.1rem; margin-bottom: 1rem;">Estoque e Logística</h2>
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Quantidade Disponível em Estoque
+          <input type="number" name="stock_qty" value={p.stock_qty} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Estoque Mínimo (Alerta no Dashboard)
+          <input type="number" name="low_stock_threshold" value={p.low_stock_threshold} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Disponibilidade (Schema.org)
+          <select name="availability" class="adm-select">
+            <option value="in_stock" selected={p.availability === 'in_stock'}>Em estoque (InStock)</option>
+            <option value="made_to_order" selected={p.availability === 'made_to_order'}>Sob encomenda / Sob medida</option>
+            <option value="preorder" selected={p.availability === 'preorder'}>Pré-venda (PreOrder)</option>
+            <option value="out_of_stock" selected={p.availability === 'out_of_stock'}>Esgotado (OutOfStock)</option>
+            <option value="discontinued" selected={p.availability === 'discontinued'}>Descontinuado</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="field-grid-4 adm-grid-4" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Peso (gramas)
+          <input type="number" name="weight_g" value={p.weight_g ?? ''} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Altura (mm)
+          <input type="number" step="0.1" name="height_mm" value={p.height_mm ?? ''} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Largura (mm)
+          <input type="number" step="0.1" name="width_mm" value={p.width_mm ?? ''} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Comprimento (mm)
+          <input type="number" step="0.1" name="length_mm" value={p.length_mm ?? ''} class="adm-input" />
+        </label>
+      </div>
+
+      <div class="field-grid-2" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Prazo de Preparação e Despacho (dias úteis)
+          <input type="number" name="lead_time_days" value={p.lead_time_days ?? ''} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Informações de Envio / Logística
+          <input type="text" name="shipping_notes" value={p.shipping_notes || ''} class="adm-input" placeholder="Ex.: Despacho em perfil rígido de 2m ou bobina de 5m" />
+        </label>
+      </div>
+
+      <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer;">
+        <input type="checkbox" name="track_inventory" checked={p.track_inventory} />
+        <strong>Controle de estoque automático ativado</strong>
+      </label>
+    </section>
+
+    <!-- ABA 4: IMAGENS, PDFS & VÍDEOS -->
+    <section class="tab-panel adm-card" id="tab-midia">
+      <h2 style="font-size: 1.1rem; margin-bottom: 1rem;">Imagens, Fichas Técnicas PDF e Vídeos</h2>
+
+      <div style="padding: 1rem; background: var(--adm-bg); border: 1px dashed var(--adm-gold); border-radius: 12px; margin-bottom: 1.25rem;">
+        <div style="font-weight: 600; margin-bottom: 0.35rem; color: var(--adm-gold);">
+          Upload Direto de Imagem ou Ficha Técnica PDF
+        </div>
+        <div style="font-size: 0.8rem; color: var(--adm-muted); margin-bottom: 0.75rem;">
+          Formatos aceitos com validação de assinatura binária (magic bytes): JPG, PNG, WebP, AVIF (máx. 10 MB) e PDF (máx. 20 MB).
+        </div>
+        <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+          <input type="file" id="media-upload-input" accept=".jpg,.jpeg,.png,.webp,.avif,.pdf" class="adm-input" style="max-width: 340px;" />
+          <button type="button" id="media-upload-btn" class="adm-btn adm-btn-primary adm-btn-sm">Enviar Arquivo</button>
+          <span id="media-upload-status" style="font-size: 0.84rem; color: var(--adm-ok);"></span>
+        </div>
+      </div>
+
+      <div class="field-grid-2" style="margin-bottom: 1rem;">
+        <div class="adm-card" style="background: var(--adm-bg);">
+          <h3 style="font-size: 0.95rem; margin-bottom: 0.75rem;">Imagem Principal do Produto (Estúdio LEDYi)</h3>
+          <label class="adm-label" style="margin-bottom: 0.65rem;">
+            URL da Imagem Principal *
+            <input type="text" name="featured_image_url" id="fld-feat-img" value={p.featured_image_url || ''} class="adm-input" required />
+          </label>
+          <label class="adm-label" style="margin-bottom: 0.65rem;">
+            Texto Alternativo (ALT — Obrigatório para SEO) *
+            <input type="text" name="featured_image_alt" value={p.featured_image_alt || p.name} class="adm-input" required />
+          </label>
+          <label class="adm-label">
+            Legenda da Imagem
+            <input type="text" name="featured_image_caption" value={p.images?.[0]?.caption || ''} class="adm-input" />
+          </label>
+        </div>
+
+        <div class="adm-card" style="background: var(--adm-bg);">
+          <h3 style="font-size: 0.95rem; margin-bottom: 0.75rem;">Imagem de Aplicação no Ambiente (Space Slide)</h3>
+          <label class="adm-label" style="margin-bottom: 0.65rem;">
+            URL da Foto de Ambiente
+            <input type="text" name="application_image_url" value={p.application_image_url || '/img/living.jpg'} class="adm-input" />
+          </label>
+          <label class="adm-label" style="margin-bottom: 0.65rem;">
+            Texto Alternativo (ALT) da Foto de Ambiente
+            <input type="text" name="application_image_alt" value={p.application_image_alt || `${p.name} application`} class="adm-input" />
+          </label>
+          <label class="adm-label">
+            Ponto Focal (object-position, ex.: 50% 50%)
+            <input type="text" name="application_focal_pos" value={p.application_focal_pos || '50% 50%'} class="adm-input" />
+          </label>
+        </div>
+      </div>
+
+      <label class="adm-label" style="margin-bottom: 1rem;">
+        Galeria Adicional de Imagens (uma por linha no formato: URL | Texto ALT | Legenda)
+        <textarea name="gallery_lines" id="fld-gallery-lines" rows="3" class="adm-textarea" placeholder="/img/products/foto2.jpg | Detalhe do conector IP67 | Conector injetado">{galleryLinesStr}</textarea>
+      </label>
+
+      <div class="field-grid-2" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Ficha Técnica Principal (Datasheet PDF URL)
+          <input type="text" name="datasheet_url" id="fld-datasheet" value={p.datasheet_url || ''} class="adm-input" placeholder="/uploads/docs/datasheet.pdf" />
+        </label>
+        <label class="adm-label">
+          Vídeo Principal (YouTube, Vimeo ou MP4)
+          <input type="url" name="video_url" value={p.video_url || ''} class="adm-input" placeholder="https://www.youtube.com/watch?v=..." />
+        </label>
+      </div>
+
+      <div class="field-grid-2">
+        <label class="adm-label">
+          Manuais, Certificados e Arquivos PDF extras (Título | URL | Tipo: datasheet/manual/installation/photometric_ies)
+          <textarea name="files_lines" id="fld-files-lines" rows="3" class="adm-textarea" placeholder="Manual de Instalação | /uploads/docs/manual.pdf | manual">{filesLinesStr}</textarea>
+        </label>
+        <label class="adm-label">
+          Vídeos e Links Externos adicionais (Título | URL | Tipo: video/3d_model/external_doc)
+          <textarea name="links_lines" rows="3" class="adm-textarea" placeholder="Curva Fotométrica IES | https://... | external_doc">{linksLinesStr}</textarea>
+        </label>
+      </div>
+    </section>
+
+    <!-- ABA 5: CARACTERÍSTICAS TÉCNICAS & VARIAÇÕES -->
+    <section class="tab-panel adm-card" id="tab-tecnico">
+      <h2 style="font-size: 1.1rem; margin-bottom: 1rem;">Especificações Técnicas de Iluminação</h2>
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Potência (W/m ou W)
+          <input type="number" step="0.1" name="watts_per_m" value={p.specs?.watts_per_m ?? ''} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Tensão de Alimentação (Voltagem)
+          <input type="text" name="voltage" value={p.specs?.voltage || ''} class="adm-input" placeholder="Ex.: 24V DC ou AC 230V" />
+        </label>
+        <label class="adm-label">
+          Fluxo Luminoso (lm/m ou lm)
+          <input type="number" step="0.1" name="lumens_per_m" value={p.specs?.lumens_per_m ?? ''} class="adm-input" />
+        </label>
+      </div>
+
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Temperatura de Cor Mínima (Kelvin)
+          <input type="number" name="cct_min" value={p.specs?.cct_min ?? ''} class="adm-input" placeholder="1800" />
+        </label>
+        <label class="adm-label">
+          Temperatura de Cor Máxima (Kelvin)
+          <input type="number" name="cct_max" value={p.specs?.cct_max ?? ''} class="adm-input" placeholder="6500" />
+        </label>
+        <label class="adm-label">
+          Índice de Reprodução de Cor (CRI / Ra)
+          <input type="number" name="cri" value={p.specs?.cri ?? 90} class="adm-input" />
+        </label>
+      </div>
+
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Grau de Proteção (IP Rating)
+          <input type="text" name="ip_rating" value={p.specs?.ip_rating || 'IP67'} class="adm-input" placeholder="IP20, IP65, IP67, IP68" />
+        </label>
+        <label class="adm-label">
+          Ângulo de Abertura (Graus)
+          <input type="number" name="beam_angle_deg" value={p.specs?.beam_angle_deg ?? 120} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Protocolos de Dimerização (separados por |)
+          <input type="text" name="dimming_protocol" value={(p.specs?.dimming_protocol || []).join(' | ')} class="adm-input" placeholder="DALI | 0-10V | TRIAC | PWM" />
+        </label>
+      </div>
+
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Material de Construção
+          <input type="text" name="material" value={p.specs?.material || ''} class="adm-input" placeholder="Dow SILASTIC Silicone / Anodised Aluminium" />
+        </label>
+        <label class="adm-label">
+          Acabamento / Cor
+          <input type="text" name="finish" value={p.specs?.finish || ''} class="adm-input" placeholder="Milky White / Matte Black" />
+        </label>
+        <label class="adm-label">
+          Unidade Mínima de Corte (mm)
+          <input type="number" step="0.1" name="cut_length_mm" value={p.specs?.cut_length_mm ?? ''} class="adm-input" />
+        </label>
+      </div>
+
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Vida Útil Estimada (Horas)
+          <input type="number" name="lifespan_hours" value={p.specs?.lifespan_hours ?? 50000} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Garantia (Anos)
+          <input type="number" name="warranty_years" value={p.specs?.warranty_years ?? 5} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Certificações (separadas por |)
+          <input type="text" name="certifications" value={(p.specs?.certifications || []).join(' | ')} class="adm-input" placeholder="RCM | CE | RoHS | UL" />
+        </label>
+      </div>
+
+      <label class="adm-label" style="margin-bottom: 1.5rem;">
+        Notas de Conformidade Técnica (AS/NZS 60598.1, RCM Australia)
+        <textarea name="compliance_notes" rows="2" class="adm-textarea">{p.specs?.compliance_notes || ''}</textarea>
+      </label>
+
+      <h3 style="font-size: 1rem; margin-bottom: 0.75rem; color: var(--adm-gold);">
+        Atributos Técnicos Dinâmicos (Gerenciáveis em "Atributos Técnicos" sem alterar código)
+      </h3>
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        {attributes.map((attr) => {
+          const val = p.specs?.extra?.[attr.key] ?? '';
+          return (
+            <label class="adm-label">
+              {attr.label} {attr.unit ? `(${attr.unit})` : ''}
+              {attr.data_type === 'select' && attr.options.length > 0 ? (
+                <select name={`attr_${attr.key}`} class="adm-select">
+                  <option value="">— Selecionar —</option>
+                  {attr.options.map((opt) => (
+                    <option value={opt} selected={String(val) === opt}>{opt}</option>
+                  ))}
+                </select>
+              ) : (
+                <input type="text" name={`attr_${attr.key}`} value={String(val)} class="adm-input" />
+              )}
+            </label>
+          );
+        })}
+      </div>
+
+      <label class="adm-label" style="margin-bottom: 1.5rem;">
+        Especificações Extras Personalizadas deste Produto (uma por linha: chave=valor)
+        <textarea name="custom_extra_lines" rows="3" class="adm-textarea" placeholder="cri_r9=>90&#10;sdcm=<3 MacAdam Step"></textarea>
+      </label>
+
+      <h3 style="font-size: 1rem; margin-bottom: 0.5rem; color: var(--adm-gold);">
+        Variações do Produto (SKU e Estoque Individual por Variação)
+      </h3>
+      <p style="font-size: 0.82rem; color: var(--adm-muted); margin-bottom: 0.65rem;">
+        Informe uma variação por linha no formato: <code>SKU_VARIACAO | eixo1=valor1;eixo2=valor2 | Preço | Estoque | GTIN</code>
+      </p>
+      <textarea name="variants_lines" rows="6" class="adm-textarea" placeholder="NA-S1220-2700K-12W | cct=2700K;power=12 W/m;voltage=AC 230V | 85 | 25 | ">{variantsLinesStr}</textarea>
+    </section>
+
+    <!-- ABA 6: SEO COMPLETO -->
+    <section class="tab-panel adm-card" id="tab-seo">
+      <h2 style="font-size: 1.1rem; margin-bottom: 1rem;">Configuração Individual de SEO On-Page & Open Graph</h2>
+
+      <div style="margin-bottom: 1.5rem;">
+        <div style="font-size: 0.82rem; color: var(--adm-muted); margin-bottom: 0.45rem;">
+          Pré-visualização do Resultado no Google (SERP Snippet):
+        </div>
+        <div class="serp-preview">
+          <div class="serp-url">https://qls.com.au/products/<span id="serp-slug">{p.slug || 'novo-produto'}</span></div>
+          <div class="serp-title" id="serp-title">{p.seo_title || `${p.name || 'Nome do Produto'} | QLS — Quantum Lighting Solutions`}</div>
+          <div class="serp-desc" id="serp-desc">{p.seo_description || p.short_description || 'Explore architectural LED lighting by QLS. Build your list and request a tailored quote.'}</div>
+        </div>
+      </div>
+
+      <div class="field-grid-2" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Meta Title (máx. 70 caracteres)
+          <input type="text" name="seo_title" id="fld-seo-title" maxlength="70" value={p.seo_title || ''} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Palavra-Chave Principal (Focus Keyword)
+          <input type="text" name="focus_keyword" value={p.focus_keyword || ''} class="adm-input" />
+        </label>
+      </div>
+
+      <label class="adm-label" style="margin-bottom: 1rem;">
+        Meta Description (máx. 170 caracteres)
+        <textarea name="seo_description" id="fld-seo-desc" maxlength="170" rows="2" class="adm-textarea">{p.seo_description || ''}</textarea>
+      </label>
+
+      <div class="field-grid-2" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Palavras-Chave Secundárias (separadas por |)
+          <input type="text" name="seo_keywords" value={(p.seo_keywords || []).join(' | ')} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          URL Canonical Personalizada (vazio = auto canonical)
+          <input type="url" name="canonical_url" value={p.canonical_url || ''} class="adm-input" placeholder="https://qls.com.au/products/..." />
+        </label>
+      </div>
+
+      <div class="field-grid-3" style="margin-bottom: 1rem;">
+        <label class="adm-label">
+          Open Graph Title
+          <input type="text" name="og_title" value={p.og_title || ''} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Open Graph Image URL
+          <input type="text" name="og_image_url" value={p.og_image_url || p.featured_image_url || ''} class="adm-input" />
+        </label>
+        <label class="adm-label">
+          Twitter / X Card
+          <select name="twitter_card" class="adm-select">
+            <option value="summary_large_image" selected={p.twitter_card === 'summary_large_image'}>Summary Large Image</option>
+            <option value="summary" selected={p.twitter_card === 'summary'}>Summary</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="adm-label" style="margin-bottom: 1rem;">
+        Open Graph Description
+        <textarea name="og_description" rows="2" class="adm-textarea">{p.og_description || ''}</textarea>
+      </label>
+
+      <div style="display: flex; gap: 1.75rem; padding: 0.75rem 1rem; background: var(--adm-bg); border-radius: 10px;">
+        <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer;">
+          <input type="checkbox" name="noindex" checked={p.noindex} />
+          <strong>Meta Robots: noindex (Ocultar dos buscadores e sitemap)</strong>
+        </label>
+        <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer;">
+          <input type="checkbox" name="nofollow" checked={p.nofollow} />
+          <strong>Meta Robots: nofollow</strong>
+        </label>
+      </div>
+    </section>
+
+    <!-- ABA 7: HISTÓRICO DE ALTERAÇÕES -->
+    {!isNew && (
+      <section class="tab-panel adm-card" id="tab-historico">
+        <h2 style="font-size: 1.1rem; margin-bottom: 1rem;">Histórico de Alterações deste Produto</h2>
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead>
+              <tr>
+                <th>Data / Hora</th>
+                <th>Usuário</th>
+                <th>Ação</th>
+                <th>Resumo & Campos</th>
+              </tr>
+            </thead>
+            <tbody>
+              {productHistory.length === 0 ? (
+                <tr><td colspan="4" style="color: var(--adm-muted);">Nenhuma alteração manual registrada após a carga inicial.</td></tr>
+              ) : (
+                productHistory.map((h) => (
+                  <tr>
+                    <td style="font-size: 0.8rem; color: var(--adm-muted);">{new Date(h.created_at).toLocaleString('pt-BR')}</td>
+                    <td>{h.actor_email}</td>
+                    <td><span class="adm-badge adm-badge-archived">{h.action}</span></td>
+                    <td>
+                      <div>{h.summary}</div>
+                      {h.changed_fields?.length > 0 && (
+                        <div style="font-size: 0.76rem; color: var(--adm-gold);">Campos: {h.changed_fields.join(', ')}</div>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    )}
+  </form>
+
+  <script is:inline>
+    // Tabs navigation
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + target));
+      });
+    });
+
+    // Live Google SERP snippet preview
+    const nameEl = document.getElementById('fld-name');
+    const slugEl = document.getElementById('fld-slug');
+    const seoTitleEl = document.getElementById('fld-seo-title');
+    const seoDescEl = document.getElementById('fld-seo-desc');
+    const serpSlug = document.getElementById('serp-slug');
+    const serpTitle = document.getElementById('serp-title');
+    const serpDesc = document.getElementById('serp-desc');
+
+    function updateSerp() {
+      if (serpSlug) serpSlug.textContent = (slugEl?.value || nameEl?.value || 'produto').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      if (serpTitle) serpTitle.textContent = seoTitleEl?.value || (nameEl?.value ? nameEl.value + ' | QLS — Quantum Lighting Solutions' : 'Produto | QLS');
+      if (serpDesc) serpDesc.textContent = seoDescEl?.value || 'Explore architectural LED lighting by QLS. Build your list and request a tailored quote.';
+    }
+    [nameEl, slugEl, seoTitleEl, seoDescEl].forEach((el) => el?.addEventListener('input', updateSerp));
+
+    // Direct Media Upload Handler
+    const uploadBtn = document.getElementById('media-upload-btn');
+    const uploadInput = document.getElementById('media-upload-input');
+    const uploadStatus = document.getElementById('media-upload-status');
+    uploadBtn?.addEventListener('click', async () => {
+      if (!uploadInput?.files?.length) {
+        alert('Selecione um arquivo de imagem ou PDF primeiro.');
+        return;
+      }
+      const file = uploadInput.files[0];
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('seo_prefix', slugEl?.value || nameEl?.value || 'qls');
+      uploadBtn.disabled = true;
+      if (uploadStatus) uploadStatus.textContent = 'Enviando e validando arquivo...';
+      try {
+        const res = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Falha no upload');
+        if (data.mime === 'application/pdf') {
+          const ds = document.getElementById('fld-datasheet');
+          if (ds && !ds.value) ds.value = data.url;
+          const fl = document.getElementById('fld-files-lines');
+          if (fl) fl.value = (fl.value ? fl.value + '\n' : '') + `${file.name} | ${data.url} | datasheet`;
+        } else {
+          const fi = document.getElementById('fld-feat-img');
+          if (fi) fi.value = data.url;
+        }
+        if (uploadStatus) uploadStatus.textContent = '✓ Arquivo salvo em: ' + data.url;
+      } catch (e) {
+        alert(e.message);
+        if (uploadStatus) uploadStatus.textContent = '';
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    });
+  </script>
+</AdminLayout>

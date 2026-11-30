@@ -1,0 +1,356 @@
+---
+import Logo from '../components/Logo.astro';
+
+interface Props {
+  title: string;
+  activeNav?: string;
+}
+
+const { title, activeNav = 'dashboard' } = Astro.props;
+const user = (Astro.locals as any).user || {
+  name: 'Douglas — QLS Admin',
+  email: 'admin@qls.com.au',
+  role: 'admin',
+};
+
+const navItems = [
+  { id: 'dashboard', label: 'Dashboard', href: '/admin', roles: ['admin', 'editor', 'viewer'] },
+  { id: 'products', label: 'Produtos', href: '/admin/products', roles: ['admin', 'editor', 'viewer'] },
+  { id: 'categories', label: 'Categorias', href: '/admin/categories', roles: ['admin', 'editor', 'viewer'] },
+  { id: 'attributes', label: 'Atributos Técnicos', href: '/admin/attributes', roles: ['admin', 'editor', 'viewer'] },
+  { id: 'imports', label: 'Importar CSV/XLSX', href: '/admin/imports', roles: ['admin', 'editor'] },
+  { id: 'exports', label: 'Exportar Catálogo', href: '/admin/exports', roles: ['admin', 'editor'] },
+  { id: 'quotes', label: 'Orçamentos (Leads)', href: '/admin/quotes', roles: ['admin', 'editor', 'viewer'] },
+  { id: 'banners', label: 'Banners & Conteúdo', href: '/admin/banners', roles: ['admin', 'editor'] },
+  { id: 'redirects', label: 'Redirects 301 / SEO', href: '/admin/redirects', roles: ['admin', 'editor'] },
+  { id: 'users', label: 'Usuários & Perfis', href: '/admin/users', roles: ['admin'] },
+  { id: 'activity', label: 'Logs de Auditoria', href: '/admin/activity', roles: ['admin'] },
+  { id: 'settings', label: 'Configurações', href: '/admin/settings', roles: ['admin'] },
+].filter((item) => item.roles.includes(user.role));
+---
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title} | QLS Admin CMS</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style is:global>
+      :root {
+        --adm-bg: #0c0c0e;
+        --adm-surface: #151518;
+        --adm-surface-2: #1c1c21;
+        --adm-border: rgba(255, 255, 255, 0.09);
+        --adm-text: #f3f1ec;
+        --adm-muted: #9c9891;
+        --adm-gold: #d9b277;
+        --adm-gold-soft: rgba(217, 178, 119, 0.14);
+        --adm-ok: #46c37b;
+        --adm-warn: #f0ad4e;
+        --adm-danger: #e55353;
+        --adm-radius: 14px;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: 'Urbanist', system-ui, -apple-system, sans-serif;
+        background: var(--adm-bg);
+        color: var(--adm-text);
+        line-height: 1.5;
+        min-height: 100vh;
+        display: grid;
+        grid-template-columns: 260px 1fr;
+      }
+      a { color: inherit; text-decoration: none; }
+      .adm-sidebar {
+        background: var(--adm-surface);
+        border-right: 1px solid var(--adm-border);
+        padding: 1.5rem 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        overflow-y: auto;
+      }
+      .adm-brand {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 0.5rem 1rem;
+        border-bottom: 1px solid var(--adm-border);
+      }
+      .adm-badge-cms {
+        font-size: 0.68rem;
+        text-transform: uppercase;
+        letter-spacing: 0.15em;
+        background: var(--adm-gold-soft);
+        color: var(--adm-gold);
+        padding: 0.25rem 0.55rem;
+        border-radius: 99px;
+        font-weight: 700;
+      }
+      .adm-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        flex: 1;
+      }
+      .adm-nav a {
+        padding: 0.65rem 0.85rem;
+        border-radius: 10px;
+        font-size: 0.92rem;
+        font-weight: 500;
+        color: var(--adm-muted);
+        transition: all 0.2s;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .adm-nav a:hover {
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--adm-text);
+      }
+      .adm-nav a.active {
+        background: var(--adm-gold-soft);
+        color: var(--adm-gold);
+        font-weight: 600;
+      }
+      .adm-user-box {
+        border-top: 1px solid var(--adm-border);
+        padding-top: 1rem;
+        font-size: 0.84rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.6rem;
+      }
+      .adm-role-pill {
+        display: inline-block;
+        font-size: 0.7rem;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        padding: 0.15rem 0.5rem;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.08);
+        color: var(--adm-gold);
+        font-weight: 700;
+      }
+      .adm-main {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .adm-topbar {
+        background: rgba(21, 21, 24, 0.85);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--adm-border);
+        padding: 1rem 2rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        position: sticky;
+        top: 0;
+        z-index: 20;
+      }
+      .adm-topbar h1 {
+        font-size: 1.35rem;
+        font-weight: 600;
+      }
+      .adm-topbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      .adm-content {
+        padding: 2rem;
+        max-width: 1440px;
+        width: 100%;
+      }
+      /* Common UI Components */
+      .adm-card {
+        background: var(--adm-surface);
+        border: 1px solid var(--adm-border);
+        border-radius: var(--adm-radius);
+        padding: 1.4rem;
+      }
+      .adm-grid-4 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 1rem;
+      }
+      .adm-grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+        gap: 1.5rem;
+      }
+      .adm-stat-val {
+        font-size: 2rem;
+        font-weight: 700;
+        color: var(--adm-text);
+        margin-top: 0.25rem;
+      }
+      .adm-stat-label {
+        font-size: 0.82rem;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: var(--adm-muted);
+      }
+      .adm-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45rem;
+        padding: 0.6rem 1.1rem;
+        border-radius: 10px;
+        font-family: inherit;
+        font-size: 0.88rem;
+        font-weight: 600;
+        border: 1px solid var(--adm-border);
+        background: var(--adm-surface-2);
+        color: var(--adm-text);
+        cursor: pointer;
+        transition: all 0.2s;
+      }
+      .adm-btn:hover {
+        border-color: var(--adm-gold);
+      }
+      .adm-btn-primary {
+        background: var(--adm-gold);
+        color: #111;
+        border-color: var(--adm-gold);
+      }
+      .adm-btn-primary:hover {
+        background: #e4c18a;
+      }
+      .adm-btn-danger {
+        background: rgba(229, 83, 83, 0.15);
+        color: #ff7b7b;
+        border-color: rgba(229, 83, 83, 0.35);
+      }
+      .adm-btn-sm {
+        padding: 0.35rem 0.7rem;
+        font-size: 0.8rem;
+        border-radius: 8px;
+      }
+      .adm-table-wrap {
+        overflow-x: auto;
+      }
+      table.adm-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.9rem;
+      }
+      .adm-table th, .adm-table td {
+        padding: 0.8rem 0.9rem;
+        text-align: left;
+        border-bottom: 1px solid var(--adm-border);
+      }
+      .adm-table th {
+        font-size: 0.76rem;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: var(--adm-muted);
+        font-weight: 600;
+      }
+      .adm-table tr:hover td {
+        background: rgba(255, 255, 255, 0.02);
+      }
+      .adm-input, .adm-select, .adm-textarea {
+        width: 100%;
+        padding: 0.65rem 0.85rem;
+        border-radius: 10px;
+        border: 1px solid var(--adm-border);
+        background: var(--adm-bg);
+        color: var(--adm-text);
+        font-family: inherit;
+        font-size: 0.92rem;
+      }
+      .adm-input:focus, .adm-select:focus, .adm-textarea:focus {
+        outline: none;
+        border-color: var(--adm-gold);
+      }
+      .adm-label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        font-size: 0.85rem;
+        font-weight: 500;
+        color: var(--adm-muted);
+      }
+      .adm-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.2rem 0.6rem;
+        border-radius: 99px;
+        font-size: 0.75rem;
+        font-weight: 600;
+      }
+      .adm-badge-published { background: rgba(70, 195, 123, 0.16); color: #5ce096; }
+      .adm-badge-draft { background: rgba(240, 173, 78, 0.16); color: #f7c16d; }
+      .adm-badge-archived { background: rgba(255, 255, 255, 0.08); color: var(--adm-muted); }
+      .adm-badge-danger { background: rgba(229, 83, 83, 0.18); color: #ff8080; }
+      .adm-alert {
+        padding: 0.9rem 1.2rem;
+        border-radius: 10px;
+        margin-bottom: 1.25rem;
+        font-size: 0.9rem;
+        border: 1px solid var(--adm-border);
+      }
+      .adm-alert-ok { background: rgba(70, 195, 123, 0.12); border-color: rgba(70, 195, 123, 0.35); color: #7ef0ae; }
+      .adm-alert-err { background: rgba(229, 83, 83, 0.12); border-color: rgba(229, 83, 83, 0.35); color: #ff9494; }
+      @media (max-width: 900px) {
+        body { grid-template-columns: 1fr; }
+        .adm-sidebar { position: static; height: auto; }
+      }
+    </style>
+  </head>
+  <body>
+    <aside class="adm-sidebar">
+      <div class="adm-brand">
+        <a href="/admin" aria-label="QLS CMS">
+          <Logo height={36} />
+        </a>
+        <span class="adm-badge-cms">CMS</span>
+      </div>
+
+      <nav class="adm-nav" aria-label="Menu Administrativo">
+        {navItems.map((item) => (
+          <a href={item.href} class={activeNav === item.id ? 'active' : ''}>
+            <span>{item.label}</span>
+          </a>
+        ))}
+      </nav>
+
+      <div class="adm-user-box">
+        <div>
+          <div style="font-weight: 600; color: var(--adm-text)">{user.name}</div>
+          <div style="color: var(--adm-muted); font-size: 0.78rem">{user.email}</div>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem">
+          <span class="adm-role-pill">{user.role}</span>
+          <form method="POST" action="/api/admin/auth">
+            <input type="hidden" name="action" value="logout" />
+            <button type="submit" class="adm-btn adm-btn-sm">Sair</button>
+          </form>
+        </div>
+      </div>
+    </aside>
+
+    <div class="adm-main">
+      <header class="adm-topbar">
+        <h1>{title}</h1>
+        <div class="adm-topbar-actions">
+          <a href="/produtos" target="_blank" class="adm-btn adm-btn-sm">Ver Loja Pública ↗</a>
+          <a href="/admin/products/new" class="adm-btn adm-btn-primary adm-btn-sm">+ Novo Produto</a>
+        </div>
+      </header>
+      <main class="adm-content">
+        <slot />
+      </main>
+    </div>
+  </body>
+</html>

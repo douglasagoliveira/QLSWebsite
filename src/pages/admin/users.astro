@@ -1,0 +1,128 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { upsertStaffUser } from '../../lib/auth/session';
+import { loadDb, saveDb, recordAudit } from '../../lib/db/store';
+import type { UserRole } from '../../types/catalog';
+
+const session = (Astro.locals as any).user;
+let message = '';
+let error = '';
+
+if (Astro.request.method === 'POST') {
+  try {
+    const form = await Astro.request.formData();
+    const action = String(form.get('action') || 'upsert');
+
+    if (action === 'toggle_active') {
+      const uid = String(form.get('id') || '');
+      const db = loadDb();
+      const target = db.users.find((u) => u.id === uid);
+      if (target) {
+        target.is_active = !target.is_active;
+        saveDb(db);
+        recordAudit({
+          actor_email: session?.email,
+          action: 'USER_STATUS_TOGGLE',
+          entity_type: 'user',
+          entity_id: uid,
+          summary: `Usuário ${target.email} marcado como ${target.is_active ? 'ativo' : 'inativo'}.`,
+        });
+        message = `Status de ${target.email} atualizado.`;
+      }
+    } else {
+      const id = String(form.get('id') || '').trim() || undefined;
+      const email = String(form.get('email') || '').trim();
+      const full_name = String(form.get('full_name') || '').trim();
+      const role = String(form.get('role') || 'editor') as UserRole;
+      const password = String(form.get('password') || '').trim() || undefined;
+
+      upsertStaffUser({ id, email, full_name, role, password }, session?.email);
+      message = id ? 'Usuário atualizado com sucesso.' : 'Novo usuário administrativo cadastrado.';
+    }
+  } catch (e) {
+    error = (e as Error).message;
+  }
+}
+
+const db = loadDb();
+const users = db.users;
+---
+<AdminLayout title="Usuários Administrativos & Permissões" activeNav="users">
+  {message && <div class="adm-alert adm-alert-ok">{message}</div>}
+  {error && <div class="adm-alert adm-alert-err">{error}</div>}
+
+  <div class="adm-grid-2">
+    <div class="adm-card">
+      <h2 style="font-size: 1.1rem; margin-bottom: 1rem;">Equipe Cadastrada</h2>
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>E-mail</th>
+              <th>Perfil</th>
+              <th>Status</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.map((u) => (
+              <tr>
+                <td style="font-weight: 600;">{u.full_name}</td>
+                <td>{u.email}</td>
+                <td><span class="adm-role-pill">{u.role}</span></td>
+                <td>
+                  <span class={`adm-badge ${u.is_active ? 'adm-badge-published' : 'adm-badge-danger'}`}>
+                    {u.is_active ? 'Ativo' : 'Inativo'}
+                  </span>
+                </td>
+                <td>
+                  <form method="POST" style="display: inline;">
+                    <input type="hidden" name="action" value="toggle_active" />
+                    <input type="hidden" name="id" value={u.id} />
+                    <button type="submit" class="adm-btn adm-btn-sm">
+                      {u.is_active ? 'Desativar' : 'Ativar'}
+                    </button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="adm-card">
+      <h2 style="font-size: 1.1rem; margin-bottom: 0.75rem;">Adicionar / Atualizar Usuário</h2>
+      <p style="font-size: 0.84rem; color: var(--adm-muted); margin-bottom: 1.25rem;">
+        <strong>Admin:</strong> acesso total (incluindo preço de custo, usuários e configurações).<br />
+        <strong>Editor:</strong> gerencia produtos, categorias, atributos e importações (não vê preço de custo).<br />
+        <strong>Viewer:</strong> acesso somente leitura ao catálogo e orçamentos.
+      </p>
+      <form method="POST" style="display: flex; flex-direction: column; gap: 1rem;">
+        <input type="hidden" name="action" value="upsert" />
+        <label class="adm-label">
+          Nome Completo *
+          <input type="text" name="full_name" class="adm-input" required placeholder="Ex.: Ana Costa" />
+        </label>
+        <label class="adm-label">
+          E-mail Corporativo *
+          <input type="email" name="email" class="adm-input" required placeholder="ana@qls.com.au" />
+        </label>
+        <label class="adm-label">
+          Perfil de Permissão *
+          <select name="role" class="adm-select">
+            <option value="editor">Editor (Catálogo & Importação)</option>
+            <option value="admin">Admin (Acesso Total & Custos)</option>
+            <option value="viewer">Viewer (Somente Leitura)</option>
+          </select>
+        </label>
+        <label class="adm-label">
+          Senha Inicial *
+          <input type="password" name="password" class="adm-input" required value="QLS@Staff2026!" />
+        </label>
+        <button type="submit" class="adm-btn adm-btn-primary">Salvar Usuário</button>
+      </form>
+    </div>
+  </div>
+</AdminLayout>

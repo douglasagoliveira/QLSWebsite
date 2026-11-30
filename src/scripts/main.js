@@ -3,8 +3,11 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 // header
 const header = $('.site-header');
-const onScroll = () => header.classList.toggle('scrolled', scrollY > 40);
-onScroll(); addEventListener('scroll', onScroll, { passive: true });
+if (header) {
+  const onScroll = () => header.classList.toggle('scrolled', scrollY > 40);
+  onScroll();
+  addEventListener('scroll', onScroll, { passive: true });
+}
 
 // reveal + count-up
 const io = new IntersectionObserver((es) => es.forEach((e) => {
@@ -39,6 +42,8 @@ track('[data-step]', 'step', (n) => {
 
 // filters + search
 let activeCat = 'All';
+const activeBtn = $('[data-filter].on');
+if (activeBtn) activeCat = activeBtn.dataset.filter || 'All';
 const searchEl = $('[data-search]');
 function applyFilters() {
   const q = (searchEl?.value || '').trim().toLowerCase();
@@ -56,23 +61,28 @@ $$('[data-filter]').forEach((b) => b.addEventListener('click', () => {
   applyFilters();
 }));
 searchEl?.addEventListener('input', applyFilters);
+if (searchEl?.value || activeCat !== 'All') applyFilters();
 
 // quote list
 let saved = [];
-try { saved = JSON.parse(sessionStorage.getItem('qls-list') || '[]'); } catch {}
+try { saved = JSON.parse(sessionStorage.getItem('qls-list') || '[]'); } catch { }
 const list = new Map(saved);
 const drawer = $('[data-drawer]');
 function render() {
   $$('[data-count]').forEach((el) => (el.textContent = list.size));
-  const ul = $('[data-items]'); ul.innerHTML = '';
-  list.forEach((name, id) => {
-    const li = document.createElement('li');
-    li.innerHTML = `<span></span><button type="button">Remove</button>`;
-    li.firstChild.textContent = name;
-    li.lastChild.addEventListener('click', () => { list.delete(id); sync(); });
-    ul.append(li);
-  });
-  $('[data-empty]').hidden = list.size > 0;
+  const ul = $('[data-items]');
+  if (ul) {
+    ul.innerHTML = '';
+    list.forEach((name, id) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span></span><button type="button">Remove</button>`;
+      li.firstChild.textContent = name;
+      li.lastChild.addEventListener('click', () => { list.delete(id); sync(); });
+      ul.append(li);
+    });
+  }
+  const emptyEl = $('[data-empty]');
+  if (emptyEl) emptyEl.hidden = list.size > 0;
   const fl = $('[data-form-list]');
   if (fl) {
     if (!fl.dataset.empty) fl.dataset.empty = fl.innerHTML;
@@ -81,7 +91,7 @@ function render() {
   }
 }
 function sync() {
-  try { sessionStorage.setItem('qls-list', JSON.stringify([...list])); } catch {}
+  try { sessionStorage.setItem('qls-list', JSON.stringify([...list])); } catch { }
   $$('[data-add]').forEach((b) => {
     const on = list.has(b.dataset.id);
     b.classList.toggle('in', on);
@@ -93,7 +103,11 @@ $$('[data-add]').forEach((b) => b.addEventListener('click', () => {
   list.has(b.dataset.id) ? list.delete(b.dataset.id) : list.set(b.dataset.id, b.dataset.name);
   sync();
 }));
-const setDrawer = (open) => { drawer.classList.toggle('open', open); drawer.setAttribute('aria-hidden', String(!open)); };
+const setDrawer = (open) => {
+  if (!drawer) return;
+  drawer.classList.toggle('open', open);
+  drawer.setAttribute('aria-hidden', String(!open));
+};
 $$('[data-open-list]').forEach((b) => b.addEventListener('click', () => setDrawer(true)));
 $$('[data-close-list]').forEach((b) => b.addEventListener('click', () => setDrawer(false)));
 addEventListener('keydown', (e) => e.key === 'Escape' && setDrawer(false));
@@ -116,7 +130,8 @@ function initCarousels() {
       slides.forEach((s, i) => s.classList.toggle('active', i === current));
       dots.forEach((d, i) => d.classList.toggle('active', i === current));
       if (badge) {
-        badge.textContent = current === 0 ? 'Space' : 'Product';
+        const isFirstAmbient = slides[0].classList.contains('slide-ambient');
+        badge.textContent = current === 0 ? (isFirstAmbient ? 'Space' : 'Product') : (isFirstAmbient ? 'Product' : 'Space');
       }
     }
 
@@ -129,7 +144,6 @@ function initCarousels() {
       }, 4200);
     }
 
-    // Stagger start so cards do not all transition at the exact same millisecond
     setTimeout(startAuto, 1600 + (idx % 6) * 650);
 
     const card = car.closest('.card') || car;
@@ -153,10 +167,9 @@ function initCarousels() {
 }
 initCarousels();
 
-// quote forms: POST to PUBLIC_FORM_ENDPOINT (Formspree, Web3Forms, Getform...) or fall back to the visitor's email app
+// quote forms: POST to internal /api/quotes (persisted in CMS) and optional PUBLIC_FORM_ENDPOINT
 const ENDPOINT = import.meta.env.PUBLIC_FORM_ENDPOINT;
 const ACCESS_KEY = import.meta.env.PUBLIC_FORM_ACCESS_KEY;
-const TO = import.meta.env.PUBLIC_CONTACT_EMAIL || 'hello@yourdomain.com';
 $$('[data-quote-form]').forEach((form) => {
   const btn = $('button[type=submit]', form), ok = $('[data-ok]', form), err = $('[data-err]', form);
   form.addEventListener('submit', async (e) => {
@@ -164,25 +177,36 @@ $$('[data-quote-form]').forEach((form) => {
     ok.hidden = true; err.hidden = true;
     if (!form.reportValidity()) return;
     const data = Object.fromEntries(new FormData(form));
-    if (data.website) { form.reset(); ok.textContent = 'Thank you.'; ok.hidden = false; return; } // honeypot
-    delete data.website;
+    if (data.website) { form.reset(); ok.textContent = 'Thank you.'; ok.hidden = false; return; }
+    data.items = [...list.entries()].map(([id, name]) => ({ id, name }));
     data.products = [...list.values()].join(', ') || 'None selected';
     data.page = location.pathname;
     if (ACCESS_KEY) data.access_key = ACCESS_KEY;
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = 'Sending…';
     try {
+      const apiRes = await fetch('/api/quotes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!apiRes.ok) throw new Error(String(apiRes.status));
+      const apiJson = await apiRes.json();
+
       if (ENDPOINT) {
-        const res = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(data) });
-        if (!res.ok) throw new Error(String(res.status));
-        ok.textContent = 'We’ve received your request. Our team will be in touch shortly with your quote.';
-      } else {
-        const body = Object.entries(data).map(([k, v]) => `${k}: ${v}`).join('\n');
-        location.href = `mailto:${TO}?subject=${encodeURIComponent('Quote request from ' + data.name)}&body=${encodeURIComponent(body)}`;
-        ok.textContent = 'Almost there: your email app has opened with your request ready to send.';
+        await fetch(ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(data),
+        }).catch(() => { });
       }
+
+      ok.textContent = `We’ve received your request (Ref: ${apiJson.reference}). Our team will be in touch shortly with your tailored quote.`;
       ok.hidden = false; form.reset(); list.clear(); sync();
-    } catch { err.hidden = false; }
-    finally { btn.disabled = false; btn.textContent = label; }
+    } catch {
+      err.hidden = false;
+    } finally {
+      btn.disabled = false; btn.textContent = label;
+    }
   });
 });

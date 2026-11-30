@@ -1,8 +1,33 @@
 ---
 import Base from '../layouts/Base.astro';
-import { products, categories } from '../data/products.js';
+import ProductCard from '../components/ProductCard.astro';
+import { getCategories, queryProducts } from '../lib/db/store';
+
+const qParam = Astro.url.searchParams.get('q') || '';
+const catParam = Astro.url.searchParams.get('cat') || 'All';
+
+const allCategories = getCategories({ includeInactive: false });
+const catMap = new Map(allCategories.map((c) => [c.id, c.name]));
+
+const { items: publishedProducts } = queryProducts({
+  role: 'public',
+  pageSize: 500,
+});
+
+// Active category names that have published products or are root menu categories
+const usedCatNames = Array.from(
+  new Set(
+    publishedProducts
+      .map((p) => (p.primary_category_id ? catMap.get(p.primary_category_id) : null))
+      .filter(Boolean) as string[]
+  )
+);
+const filterTabs = ['All', ...usedCatNames];
 ---
-<Base title="Collection | QLS — Quantum Lighting Solutions" description="High-end strips, profiles, panels, downlights and control systems. Build your list and request a tailored quote.">
+<Base
+  title="Collection | QLS — Quantum Lighting Solutions"
+  description="High-end strips, profiles, panels, downlights, LED neon flex and control systems. Build your list and request a tailored quote."
+>
   <section class="page-hero">
     <div class="wrap">
       <p class="eyebrow">The collection</p>
@@ -15,54 +40,36 @@ import { products, categories } from '../data/products.js';
     <div class="wrap">
       <div class="toolbar">
         <label class="search"><span class="sr">Search products</span>
-          <input type="search" placeholder="Search: Seamless, IP67, dimmer…" data-search />
+          <input type="search" value={qParam} placeholder="Search: Seamless, IP67, dimmer, NA-S1220…" data-search />
         </label>
         <div class="filters" role="group" aria-label="Filter by category">
-          {categories.map((c, i) => <button class={i === 0 ? 'on' : ''} data-filter={c}>{c}</button>)}
+          {filterTabs.map((c) => (
+            <button class={c === catParam ? 'on' : ''} data-filter={c}>{c}</button>
+          ))}
         </div>
       </div>
-      <p class="muted small count" aria-live="polite"><span data-result-count>{products.length}</span> products</p>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem;">
+        <p class="muted small count" aria-live="polite" style="margin: 0;">
+          <span data-result-count>{publishedProducts.length}</span> products
+        </p>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; font-size: 0.8rem;">
+          <span class="muted">Categories:</span>
+          {allCategories.filter((c) => !c.parent_id).map((c) => (
+            <a href={`/categories/${c.slug}`} style="color: var(--glow); text-decoration: underline;">
+              {c.name}
+            </a>
+          ))}
+        </div>
+      </div>
 
       <ul class="grid">
-        {products.map((p) => (
-          <li class="card" data-cat={p.cat} data-text={`${p.name} ${p.tag} ${p.cat} ${p.specs.join(' ')} ${p.desc}`.toLowerCase()}>
-            <div class="thumb" data-carousel>
-              <div class="carousel-slides">
-                <img
-                  src={`/img/${p.img}`}
-                  alt={`${p.name}: application reference`}
-                  style={`object-position:${p.pos}`}
-                  class="slide-img slide-ambient active"
-                  loading="lazy"
-                />
-                <img
-                  src={`/img/products/${p.productImg}`}
-                  alt={`${p.name}: LEDYi product`}
-                  class="slide-img slide-product"
-                  loading="lazy"
-                />
-              </div>
-              <span class="tag">{p.tag}</span>
-              <span class="thumb-badge">Space</span>
-              <div class="carousel-indicators" aria-label="Image gallery indicators">
-                <button type="button" class="dot active" aria-label="View room space"></button>
-                <button type="button" class="dot" aria-label="View product"></button>
-              </div>
-            </div>
-            <div class="card-body">
-              <h3>{p.name}</h3>
-              <ul class="specs">{p.specs.map((s) => <li>{s}</li>)}</ul>
-              <details>
-                <summary>View details</summary>
-                <p>{p.desc}</p>
-                <p class="small"><strong>Applications:</strong> {p.uses}</p>
-              </details>
-            </div>
-            <div class="card-foot">
-              <span class="price">Price on request</span>
-              <button class="btn add" data-add data-id={p.id} data-name={p.name}>Add to quote</button>
-            </div>
-          </li>
+        {publishedProducts.map((p) => (
+          <ProductCard
+            product={p}
+            categoryName={p.primary_category_id ? catMap.get(p.primary_category_id) || 'Collection' : 'Collection'}
+            showDetails={true}
+          />
         ))}
       </ul>
       <p class="empty muted" data-empty-results hidden>No products found. Try another term or category, or get in touch and we’ll create a bespoke solution.</p>

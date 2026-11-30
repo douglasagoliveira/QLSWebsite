@@ -1,0 +1,154 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { getDashboardMetrics } from '../../lib/db/store';
+
+const stats = getDashboardMetrics();
+const denied = Astro.url.searchParams.get('denied');
+---
+<AdminLayout title="Dashboard do Catálogo" activeNav="dashboard">
+  {denied && (
+    <div class="adm-alert adm-alert-err">
+      Acesso restrito: apenas usuários com perfil <strong>Administrador</strong> podem acessar essa seção.
+    </div>
+  )}
+
+  <div class="adm-grid-4" style="margin-bottom: 1.75rem;">
+    <div class="adm-card">
+      <div class="adm-stat-label">Total de Produtos</div>
+      <div class="adm-stat-val">{stats.total_products}</div>
+      <div style="font-size: 0.8rem; color: var(--adm-muted); margin-top: 0.35rem;">
+        + {stats.total_variants} variações de SKU
+      </div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-stat-label">Publicados na Loja</div>
+      <div class="adm-stat-val" style="color: var(--adm-ok);">{stats.published_products}</div>
+      <div style="font-size: 0.8rem; color: var(--adm-muted); margin-top: 0.35rem;">
+        Visíveis e indexáveis no sitemap
+      </div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-stat-label">Em Rascunho (Draft)</div>
+      <div class="adm-stat-val" style="color: var(--adm-warn);">{stats.draft_products}</div>
+      <div style="font-size: 0.8rem; color: var(--adm-muted); margin-top: 0.35rem;">
+        Aguardando revisão ou publicação
+      </div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-stat-label">Alerta de Estoque Baixo</div>
+      <div class="adm-stat-val" style="color: var(--adm-danger);">{stats.low_stock_products}</div>
+      <div style="font-size: 0.8rem; color: var(--adm-muted); margin-top: 0.35rem;">
+        Abaixo do estoque mínimo configurado
+      </div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-stat-label">Categorias Ativas</div>
+      <div class="adm-stat-val">{stats.active_categories}</div>
+      <div style="font-size: 0.8rem; color: var(--adm-muted); margin-top: 0.35rem;">
+        Árvore hierárquica com SEO próprio
+      </div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-stat-label">Atributos Dinâmicos</div>
+      <div class="adm-stat-val">{stats.total_attributes}</div>
+      <div style="font-size: 0.8rem; color: var(--adm-muted); margin-top: 0.35rem;">
+        Especificações técnicas flexíveis
+      </div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-stat-label">Orçamentos Novos</div>
+      <div class="adm-stat-val" style="color: var(--adm-gold);">{stats.new_quotes}</div>
+      <div style="font-size: 0.8rem; color: var(--adm-muted); margin-top: 0.35rem;">
+        <a href="/admin/quotes" style="color: var(--adm-gold); text-decoration: underline;">Ver solicitações →</a>
+      </div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-stat-label">Lixeira (Exclusão Lógica)</div>
+      <div class="adm-stat-val">{stats.trashed_products}</div>
+      <div style="font-size: 0.8rem; color: var(--adm-muted); margin-top: 0.35rem;">
+        <a href="/admin/products?trash=1" style="color: var(--adm-gold); text-decoration: underline;">Recuperar itens →</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="adm-card" style="margin-bottom: 1.75rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;">
+    <div>
+      <h2 style="font-size: 1.05rem; margin-bottom: 0.2rem;">Ações Rápidas de Gestão</h2>
+      <p style="font-size: 0.85rem; color: var(--adm-muted);">
+        Gerencie todo o catálogo QLS sem depender de alterações manuais no código-fonte.
+      </p>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 0.65rem;">
+      <a href="/admin/products/new" class="adm-btn adm-btn-primary">+ Cadastrar Produto</a>
+      <a href="/admin/categories" class="adm-btn">Gerenciar Categorias</a>
+      <a href="/admin/attributes" class="adm-btn">Atributos Técnicos</a>
+      <a href="/admin/imports" class="adm-btn">Importar Planilha CSV/XLSX</a>
+      <a href="/admin/exports" class="adm-btn">Exportar Catálogo</a>
+      <a href="/sitemap.xml" target="_blank" class="adm-btn">Sitemap XML ↗</a>
+    </div>
+  </div>
+
+  <div class="adm-grid-2">
+    <div class="adm-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h2 style="font-size: 1.05rem;">Produtos com Estoque Baixo</h2>
+        <a href="/admin/products?lowStock=1" class="adm-btn adm-btn-sm">Ver todos</a>
+      </div>
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead>
+            <tr>
+              <th>SKU</th>
+              <th>Produto</th>
+              <th>Estoque</th>
+              <th>Mín.</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {stats.low_stock_list.length === 0 ? (
+              <tr><td colspan="5" style="color: var(--adm-muted); text-align: center;">Nenhum produto com estoque crítico.</td></tr>
+            ) : (
+              stats.low_stock_list.map((p) => (
+                <tr>
+                  <td><code>{p.sku}</code></td>
+                  <td>{p.name}</td>
+                  <td><span class="adm-badge adm-badge-danger">{p.stock_qty} {p.unit}</span></td>
+                  <td>{p.low_stock_threshold}</td>
+                  <td><a href={`/admin/products/${p.id}`} class="adm-btn adm-btn-sm">Editar</a></td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="adm-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h2 style="font-size: 1.05rem;">Últimas Atividades (Auditoria)</h2>
+        <a href="/admin/activity" class="adm-btn adm-btn-sm">Histórico Completo</a>
+      </div>
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead>
+            <tr>
+              <th>Ação</th>
+              <th>Resumo</th>
+              <th>Usuário</th>
+            </tr>
+          </thead>
+          <tbody>
+            {stats.recent_logs.map((log) => (
+              <tr>
+                <td><span class="adm-badge adm-badge-archived">{log.action}</span></td>
+                <td style="font-size: 0.84rem;">{log.summary}</td>
+                <td style="font-size: 0.8rem; color: var(--adm-muted);">{log.actor_email}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</AdminLayout>

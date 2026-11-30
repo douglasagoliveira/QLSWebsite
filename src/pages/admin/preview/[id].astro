@@ -1,0 +1,98 @@
+---
+import Base from '../../../layouts/Base.astro';
+import { getCategoryById, getProductById } from '../../../lib/db/store';
+
+const session = (Astro.locals as any).user;
+const id = Number(Astro.params.id);
+const product = getProductById(id, session?.role || 'admin', true);
+
+if (!product) {
+  return Astro.redirect('/admin/products');
+}
+
+const category = product.primary_category_id ? getCategoryById(product.primary_category_id) : null;
+---
+<Base
+  title={`[PREVIEW] ${product.seo_title || product.name} | QLS`}
+  description={product.seo_description || product.short_description || ''}
+  noindex={true}
+>
+  <div style="background: #d9b277; color: #121212; padding: 0.65rem 1.5rem; font-size: 0.86rem; font-weight: 600; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 999;">
+    <span>
+      MODO PRÉ-VISUALIZAÇÃO ADMINISTRATIVA — Status atual: <strong>{product.status.toUpperCase()}</strong> (SKU: {product.sku})
+    </span>
+    <div style="display: flex; gap: 0.75rem;">
+      <a href={`/admin/products/${product.id}`} style="text-decoration: underline;">← Voltar à Edição</a>
+      {product.status === 'published' && (
+        <a href={`/products/${product.slug}`} style="text-decoration: underline;">Ver URL Pública ↗</a>
+      )}
+    </div>
+  </div>
+
+  <section class="page-hero">
+    <div class="wrap">
+      <p class="eyebrow">
+        <a href="/produtos">Collection</a>
+        {category && <> · <a href={`/categories/${category.slug}`}>{category.name}</a></>}
+        · {product.sku}
+      </p>
+      <h1 class="display">{product.name}</h1>
+      {product.subtitle && <p class="lead" style="color: var(--glow); margin-bottom: 0.5rem;">{product.subtitle}</p>}
+      <p class="lead">{product.short_description}</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap two-col">
+      <div>
+        <div class="thumb" data-carousel style="border-radius: 24px; border: 1px solid var(--line);">
+          <div class="carousel-slides">
+            <img
+              src={product.featured_image_url || '/img/products/qls-seamless-cob-led-strip-light.jpg'}
+              alt={product.featured_image_alt || product.name}
+              class="slide-img slide-product active"
+            />
+            {product.application_image_url && (
+              <img
+                src={product.application_image_url}
+                alt={product.application_image_alt || product.name}
+                style={`object-position:${product.application_focal_pos || '50% 50%'}`}
+                class="slide-img slide-ambient"
+              />
+            )}
+          </div>
+          <span class="tag">{product.tags?.[0] || category?.name || 'QLS'}</span>
+          <span class="thumb-badge">Product</span>
+          <div class="carousel-indicators">
+            <button type="button" class="dot active" aria-label="View product"></button>
+            <button type="button" class="dot" aria-label="View space"></button>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 1.25rem;">
+        <ul class="specs">
+          {(product.highlights || []).map((h) => <li>{h}</li>)}
+        </ul>
+
+        <div class="muted" set:html={product.description || `<p>${product.short_description || ''}</p>`} />
+
+        {product.applications && (
+          <p class="small"><strong>Applications:</strong> {product.applications}</p>
+        )}
+
+        <div style="padding: 1.25rem; border: 1px solid var(--line); border-radius: 18px; background: var(--ink-2); display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <div class="small muted">Commercial</div>
+            <strong style="font-size: 1.2rem;">
+              {product.price_on_request ? 'Price on request' : `${product.currency} ${product.price?.toFixed(2)}`}
+            </strong>
+          </div>
+          <button class="btn btn-light add" data-add data-id={product.sku} data-name={product.name}>
+            Add to quote
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>

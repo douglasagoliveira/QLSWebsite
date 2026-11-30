@@ -1,0 +1,374 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import {
+  STANDARD_PRODUCT_COLUMNS,
+  autoDetectColumnMapping,
+  commitImportJob,
+  createImportJob,
+  parseSpreadsheetBuffer,
+  validateAndStageImportRows,
+} from '../../../lib/import/engine';
+import { loadDb, saveDb } from '../../../lib/db/store';
+
+const session = (Astro.locals as any).user;
+const jobIdParam = Astro.url.searchParams.get('job') ? Number(Astro.url.searchParams.get('job')) : null;
+
+let message = '';
+let error = '';
+let activeJobId = jobIdParam;
+
+if (Astro.request.method === 'POST' && session?.role !== 'viewer') {
+  try {
+    const form = await Astro.request.formData();
+    const stepAction = String(form.get('step_action') || 'upload');
+
+    if (stepAction === 'upload') {
+      const file = form.get('spreadsheet');
+      const mode = (form.get('mode') as 'create' | 'update' | 'upsert') || 'upsert';
+
+      if (!file || !(file instanceof File) || file.size === 0) {
+        throw new Error('Selecione um arquivo CSV, XLS ou XLSX válido para importar.');
+      }
+
+      const buf = Buffer.from(await file.arrayBuffer());
+      const parsed = parseSpreadsheetBuffer(buf);
+      if (parsed.rows.length === 0) {
+        throw new Error('A planilha enviada está vazia ou não possui linhas de dados.');
+      }
+
+      const autoMapping = autoDetectColumnMapping(parsed.headers);
+      const job = createImportJob({
+        fileName: file.name,
+        mode,
+        rawRows: parsed.rows,
+        columnMapping: autoMapping,
+        actorEmail: session?.email,
+      });
+
+      activeJobId = job.id;
+      message = `Arquivo "${file.name}" carregado com sucesso: ${job.total_rows} linhas analisadas. Revise o mapeamento e a prévia abaixo antes de confirmar.`;
+    } else if (stepAction === 'remap_or_fix') {
+      const jid = Number(form.get('job_id'));
+      const db = loadDb();
+      const job = db.import_jobs.find((j) => j.id === jid);
+      if (!job) throw new Error('Job não encontrado.');
+
+      // Update column mapping if changed
+      for (const colDef of STANDARD_PRODUCT_COLUMNS) {
+        const mappedCol = form.get(`map_${colDef.field}`);
+        if (mappedCol !== null && String(mappedCol).trim() !== '') {
+          job.column_mapping[colDef.field] = String(mappedCol).trim();
+        }
+      }
+
+      // Apply inline corrections to raw rows
+      for (const row of job.rows) {
+        const editedSku = form.get(`fix_sku_${row.row_number}`);
+        const editedName = form.get(`fix_name_${row.row_number}`);
+        const editedCat = form.get(`fix_cat_${row.row_number}`);
+        const editedPrice = form.get(`fix_price_${row.row_number}`);
+        const editedStatus = form.get(`fix_status_${row.row_number}`);
+
+        const skuCol = job.column_mapping.sku || 'sku';
+        const nameCol = job.column_mapping.name || 'name';
+        const catCol = job.column_mapping.category_paths || 'category_paths';
+        const priceCol = job.column_mapping.price || 'price';
+        const statusCol = job.column_mapping.status || 'status';
+
+        if (editedSku !== null) row.raw[skuCol] = String(editedSku).trim();
+        if (editedName !== null) row.raw[nameCol] = String(editedName).trim();
+        if (editedCat !== null) row.raw[catCol] = String(editedCat).trim();
+        if (editedPrice !== null) row.raw[priceCol] = String(editedPrice).trim();
+        if (editedStatus !== null) row.raw[statusCol] = String(editedStatus).trim();
+      }
+
+      const revalidated = validateAndStageImportRows(
+        job.rows.map((r) => r.raw),
+        job.column_mapping,
+        job.mode
+      );
+
+      job.rows = revalidated.stagingRows;
+      job.error_report = revalidated.errorReport;
+      job.failed_count = revalidated.stagingRows.filter((r) => r.status === 'invalid').length;
+      saveDb(db);
+
+      activeJobId = job.id;
+      message = `Prévia revalidada: ${job.rows.length - job.failed_count} linha(s) prontas para importar e ${job.failed_count} com erro.`;
+    } else if (stepAction === 'commit') {
+      const jid = Number(form.get('job_id'));
+      const autoCreateCategories = form.get('auto_create_categories') === 'on';
+      const completed = commitImportJob(jid, {
+        autoCreateCategories,
+        actorEmail: session?.email,
+        actorRole: session?.role,
+      });
+      activeJobId = completed.id;
+      message = `Importação concluída! ${completed.created_count} produtos criados, ${completed.updated_count} atualizados, ${completed.skipped_count} ignorados e ${completed.failed_count} falhas.`;
+    }
+  } catch (e) {
+    error = (e as Error).message;
+  }
+}
+
+const db = loadDb();
+const activeJob = activeJobId ? db.import_jobs.find((j) => j.id === activeJobId) : null;
+const fileHeaders =
+  activeJob && activeJob.rows.length > 0 ? Object.keys(activeJob.rows[0].raw) : [];
+---
+<AdminLayout title="Importação em Massa de Produtos (CSV / XLS / XLSX)" activeNav="imports">
+  {message && <div class="adm-alert adm-alert-ok">{message}</div>}
+  {error && <div class="adm-alert adm-alert-err">{error}</div>}
+
+  <div class="adm-grid-2" style="margin-bottom: 1.75rem;">
+    <div class="adm-card">
+      <h2 style="font-size: 1.08rem; margin-bottom: 0.4rem;">1. Upload de Planilha CSV, XLS ou XLSX</h2>
+      <p style="font-size: 0.84rem; color: var(--adm-muted); margin-bottom: 1rem;">
+        Importe centenas ou milhares de produtos com mapeamento de colunas, validação prévia por linha/coluna, detecção de duplicidade por SKU e criação automática de categorias e atributos.
+      </p>
+
+      <form method="POST" enctype="multipart/form-data" style="display: flex; flex-direction: column; gap: 1rem;">
+        <input type="hidden" name="step_action" value="upload" />
+        <label class="adm-label">
+          Selecionar Arquivo (.csv, .xls, .xlsx) *
+          <input type="file" name="spreadsheet" accept=".csv,.xls,.xlsx" class="adm-input" required />
+        </label>
+        <label class="adm-label">
+          Comportamento para SKUs Existentes (Modo de Importação)
+          <select name="mode" class="adm-select">
+            <option value="upsert">Criar novos produtos e atualizar existentes pelo SKU (Upsert — Recomendado)</option>
+            <option value="create">Apenas criar novos produtos (reportar erro se o SKU já existir)</option>
+            <option value="update">Apenas atualizar produtos existentes pelo SKU</option>
+          </select>
+        </label>
+        <button type="submit" class="adm-btn adm-btn-primary">Carregar e Analisar Planilha →</button>
+      </form>
+    </div>
+
+    <div class="adm-card" style="display: flex; flex-direction: column; justify-content: space-between;">
+      <div>
+        <h2 style="font-size: 1.08rem; margin-bottom: 0.4rem;">Modelos de Planilha Padronizados</h2>
+        <p style="font-size: 0.84rem; color: var(--adm-muted); margin-bottom: 1rem;">
+          Baixe o modelo oficial QLS em Excel (<code>.xlsx</code> com abas de produtos, variações e categorias) ou em <code>.csv</code> já preenchido com os 50 produtos LED Neon Flex e suas respectivas imagens SEO.
+        </p>
+        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1.25rem;">
+          <a href="/api/admin/export?template=xlsx" class="adm-btn adm-btn-primary">⬇ Baixar Modelo XLSX Completo</a>
+          <a href="/api/admin/export?template=csv" class="adm-btn">⬇ Baixar Modelo CSV Padrão</a>
+        </div>
+      </div>
+
+      <div style="padding: 0.9rem; background: var(--adm-bg); border-radius: 10px; font-size: 0.8rem; color: var(--adm-muted);">
+        <strong>Dica de formatação:</strong> Valores múltiplos (highlights, tags, keywords) são separados por <code>|</code>. Hierarquia de categorias usa <code>&gt;</code> (ex.: <code>LED Neon Flex &gt; AC Neon</code>). Atributos técnicos personalizados usam <code>chave=valor|chave=valor</code>.
+      </div>
+    </div>
+  </div>
+
+  {activeJob && (
+    <div class="adm-card" style="margin-bottom: 1.75rem;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid var(--adm-border);">
+        <div>
+          <h2 style="font-size: 1.15rem;">
+            2. Prévia, Mapeamento e Validação — <code>{activeJob.file_name}</code>
+          </h2>
+          <div style="font-size: 0.84rem; color: var(--adm-muted); margin-top: 0.25rem;">
+            Total de linhas: <strong>{activeJob.total_rows}</strong> ·
+            Válidas: <strong style="color: var(--adm-ok);">{activeJob.total_rows - activeJob.failed_count}</strong> ·
+            Com erros bloqueantes: <strong style="color: var(--adm-danger);">{activeJob.failed_count}</strong> ·
+            Status: <span class="adm-badge adm-badge-published">{activeJob.status.toUpperCase()}</span>
+          </div>
+        </div>
+
+        {activeJob.status !== 'completed' && (
+          <form method="POST" style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
+            <input type="hidden" name="step_action" value="commit" />
+            <input type="hidden" name="job_id" value={activeJob.id} />
+            <label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.84rem; cursor: pointer;">
+              <input type="checkbox" name="auto_create_categories" checked />
+              Criar categorias inexistentes automaticamente
+            </label>
+            <button type="submit" class="adm-btn adm-btn-primary">
+              ✓ Confirmar e Importar {activeJob.total_rows - activeJob.failed_count} Produto(s)
+            </button>
+          </form>
+        )}
+      </div>
+
+      {activeJob.error_report.length > 0 && (
+        <div style="margin-bottom: 1.25rem; padding: 1rem; background: rgba(229, 83, 83, 0.08); border: 1px solid rgba(229, 83, 83, 0.3); border-radius: 10px;">
+          <h3 style="font-size: 0.92rem; margin-bottom: 0.5rem; color: #ff9494;">
+            Inconsistências e Avisos Detectados por Linha e Coluna ({activeJob.error_report.length})
+          </h3>
+          <ul style="font-size: 0.82rem; max-height: 160px; overflow-y: auto; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.25rem;">
+            {activeJob.error_report.map((err) => (
+              <li style={`color: ${err.severity === 'error' ? '#ff8080' : '#f7c16d'};`}>
+                <strong>Linha {err.row}, Coluna "{err.column}":</strong> {err.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <form method="POST">
+        <input type="hidden" name="step_action" value="remap_or_fix" />
+        <input type="hidden" name="job_id" value={activeJob.id} />
+
+        <details style="margin-bottom: 1.25rem; background: var(--adm-bg); padding: 0.85rem 1.1rem; border-radius: 10px;">
+          <summary style="cursor: pointer; font-weight: 600; color: var(--adm-gold);">
+            Mapeamento de Colunas da Planilha → Campos do Banco de Dados (Clique para expandir)
+          </summary>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; margin-top: 1rem;">
+            {STANDARD_PRODUCT_COLUMNS.slice(0, 16).map((colDef) => (
+              <label class="adm-label">
+                {colDef.label}
+                <select name={`map_${colDef.field}`} class="adm-select" style="padding: 0.4rem 0.6rem; font-size: 0.82rem;">
+                  <option value="">— Não mapeado —</option>
+                  {fileHeaders.map((h) => (
+                    <option value={h} selected={activeJob.column_mapping[colDef.field] === h}>
+                      Coluna: {h}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </details>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+          <h3 style="font-size: 0.96rem;">Prévia Editável das Linhas (Corrija células com erro antes de concluir)</h3>
+          {activeJob.status !== 'completed' && (
+            <button type="submit" class="adm-btn adm-btn-sm">↻ Salvar Correções e Revalidar</button>
+          )}
+        </div>
+
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead>
+              <tr>
+                <th>Linha</th>
+                <th>Ação</th>
+                <th>SKU *</th>
+                <th>Nome do Produto *</th>
+                <th>Categoria</th>
+                <th>Preço</th>
+                <th>Status</th>
+                <th>Validação</th>
+              </tr>
+            </thead>
+            <tbody>
+              {activeJob.rows.slice(0, 60).map((row) => (
+                <tr>
+                  <td>#{row.row_number}</td>
+                  <td>
+                    <span class="adm-badge adm-badge-archived">
+                      {row.action === 'create' ? 'Criar' : row.action === 'update' ? 'Atualizar' : 'Ignorar'}
+                    </span>
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      name={`fix_sku_${row.row_number}`}
+                      value={row.normalized.sku || ''}
+                      class="adm-input"
+                      style="padding: 0.35rem 0.5rem; font-size: 0.82rem; width: 130px;"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      name={`fix_name_${row.row_number}`}
+                      value={row.normalized.name || ''}
+                      class="adm-input"
+                      style="padding: 0.35rem 0.5rem; font-size: 0.82rem; min-width: 190px;"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      name={`fix_cat_${row.row_number}`}
+                      value={row.normalized.category_paths || ''}
+                      class="adm-input"
+                      style="padding: 0.35rem 0.5rem; font-size: 0.82rem; min-width: 180px;"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      name={`fix_price_${row.row_number}`}
+                      value={row.normalized.price ?? ''}
+                      class="adm-input"
+                      style="padding: 0.35rem 0.5rem; font-size: 0.82rem; width: 85px;"
+                    />
+                  </td>
+                  <td>
+                    <select
+                      name={`fix_status_${row.row_number}`}
+                      class="adm-select"
+                      style="padding: 0.35rem 0.5rem; font-size: 0.82rem; width: 115px;"
+                    >
+                      <option value="draft" selected={row.normalized.status === 'draft'}>draft</option>
+                      <option value="published" selected={row.normalized.status === 'published'}>published</option>
+                      <option value="archived" selected={row.normalized.status === 'archived'}>archived</option>
+                    </select>
+                  </td>
+                  <td>
+                    {row.status === 'invalid' ? (
+                      <span class="adm-badge adm-badge-danger" title={row.errors.map((e) => e.message).join(' | ')}>
+                        ✖ {row.errors[0]?.message}
+                      </span>
+                    ) : row.status === 'imported' ? (
+                      <span class="adm-badge adm-badge-published">✔ Importado</span>
+                    ) : (
+                      <span class="adm-badge adm-badge-published">✔ Válido</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </form>
+    </div>
+  )}
+
+  <div class="adm-card">
+    <h2 style="font-size: 1.08rem; margin-bottom: 1rem;">Histórico e Relatórios de Importações</h2>
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Data</th>
+            <th>Arquivo</th>
+            <th>Modo</th>
+            <th>Linhas</th>
+            <th>Criados</th>
+            <th>Atualizados</th>
+            <th>Falhas</th>
+            <th>Status</th>
+            <th>Ação</th>
+          </tr>
+        </thead>
+        <tbody>
+          {db.import_jobs.length === 0 ? (
+            <tr><td colspan="10" style="text-align: center; color: var(--adm-muted);">Nenhuma importação executada ainda.</td></tr>
+          ) : (
+            db.import_jobs.map((j) => (
+              <tr>
+                <td>#{j.id}</td>
+                <td style="font-size: 0.8rem; color: var(--adm-muted);">{new Date(j.created_at).toLocaleString('pt-BR')}</td>
+                <td><code>{j.file_name}</code></td>
+                <td>{j.mode}</td>
+                <td>{j.total_rows}</td>
+                <td style="color: var(--adm-ok);">{j.created_count}</td>
+                <td style="color: var(--adm-gold);">{j.updated_count}</td>
+                <td style="color: var(--adm-danger);">{j.failed_count}</td>
+                <td><span class="adm-badge adm-badge-published">{j.status}</span></td>
+                <td><a href={`/admin/imports?job=${j.id}`} class="adm-btn adm-btn-sm">Abrir / Reprocessar</a></td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</AdminLayout>

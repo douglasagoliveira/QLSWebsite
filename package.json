@@ -1,7 +1,22 @@
 {
   "name": "qls-site",
   "type": "module",
-  "version": "0.1.0",
-  "scripts": { "dev": "astro dev", "build": "astro build", "preview": "astro preview" },
-  "dependencies": { "astro": "^5.0.0" }
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@astrojs/node": "9.0.0",
+    "@astrojs/vercel": "8.0.0",
+    "@supabase/supabase-js": "^2.119.2",
+    "astro": "^5.0.0",
+    "xlsx": "^0.18.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.1"
+  }
 }

@@ -1,0 +1,151 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { loadDb, saveDb, recordAudit } from '../../../lib/db/store';
+
+const session = (Astro.locals as any).user;
+let message = '';
+
+if (Astro.request.method === 'POST' && session?.role !== 'viewer') {
+  const form = await Astro.request.formData();
+  const action = String(form.get('action') || 'create');
+  const db = loadDb();
+
+  if (action === 'toggle') {
+    const id = Number(form.get('id'));
+    const b = db.banners.find((x) => x.id === id);
+    if (b) {
+      b.is_active = !b.is_active;
+      saveDb(db);
+      message = `Banner "${b.title}" ${b.is_active ? 'ativado' : 'desativado'}.`;
+    }
+  } else if (action === 'delete') {
+    const id = Number(form.get('id'));
+    db.banners = db.banners.filter((x) => x.id !== id);
+    saveDb(db);
+    message = 'Banner removido.';
+  } else {
+    const nextId = db.banners.reduce((max, x) => Math.max(max, x.id), 0) + 1;
+    const now = new Date().toISOString();
+    db.banners.push({
+      id: nextId,
+      slot: (form.get('slot') as any) || 'home_hero',
+      eyebrow: String(form.get('eyebrow') || '').trim() || null,
+      title: String(form.get('title') || '').trim(),
+      subtitle: String(form.get('subtitle') || '').trim() || null,
+      image_url: String(form.get('image_url') || '/img/living.jpg').trim(),
+      image_alt: String(form.get('image_alt') || '').trim() || null,
+      cta_label: String(form.get('cta_label') || 'Explore the collection').trim(),
+      cta_href: String(form.get('cta_href') || '/produtos').trim(),
+      starts_at: null,
+      ends_at: null,
+      position: nextId,
+      is_active: true,
+      created_at: now,
+      updated_at: now,
+    });
+    saveDb(db);
+    recordAudit({
+      actor_email: session?.email,
+      action: 'BANNER_CREATE',
+      entity_type: 'banner',
+      entity_id: nextId,
+      summary: `Novo banner comercial criado.`,
+    });
+    message = 'Novo banner comercial cadastrado.';
+  }
+}
+
+const { banners } = loadDb();
+---
+<AdminLayout title="Banners & Conteúdos Comerciais" activeNav="banners">
+  {message && <div class="adm-alert adm-alert-ok">{message}</div>}
+
+  <div class="adm-grid-2">
+    <div class="adm-card">
+      <h2 style="font-size: 1.08rem; margin-bottom: 1rem;">Banners Cadastrados</h2>
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead>
+            <tr>
+              <th>Posição (Slot)</th>
+              <th>Título & Eyebrow</th>
+              <th>Status</th>
+              <th>Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {banners.map((b) => (
+              <tr>
+                <td><code>{b.slot}</code></td>
+                <td>
+                  <div style="font-size: 0.75rem; color: var(--adm-gold);">{b.eyebrow}</div>
+                  <div style="font-weight: 600;">{b.title}</div>
+                </td>
+                <td>
+                  <span class={`adm-badge ${b.is_active ? 'adm-badge-published' : 'adm-badge-archived'}`}>
+                    {b.is_active ? 'Ativo' : 'Inativo'}
+                  </span>
+                </td>
+                <td style="white-space: nowrap;">
+                  <form method="POST" style="display: inline;">
+                    <input type="hidden" name="action" value="toggle" />
+                    <input type="hidden" name="id" value={b.id} />
+                    <button type="submit" class="adm-btn adm-btn-sm">{b.is_active ? 'Pausar' : 'Ativar'}</button>
+                  </form>
+                  <form method="POST" style="display: inline; margin-left: 0.3rem;">
+                    <input type="hidden" name="action" value="delete" />
+                    <input type="hidden" name="id" value={b.id} />
+                    <button type="submit" class="adm-btn adm-btn-sm adm-btn-danger">Excluir</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="adm-card">
+      <h2 style="font-size: 1.08rem; margin-bottom: 1rem;">Adicionar Banner Comercial</h2>
+      <form method="POST" style="display: flex; flex-direction: column; gap: 0.9rem;">
+        <input type="hidden" name="action" value="create" />
+        <label class="adm-label">
+          Posição no Site (Slot)
+          <select name="slot" class="adm-select">
+            <option value="home_hero">Home — Hero Principal</option>
+            <option value="catalog_top">Catálogo — Destaque de Topo</option>
+            <option value="cta_band">Faixa de CTA (Rodapé do Catálogo)</option>
+            <option value="promo_bar">Barra de Aviso / Lançamento</option>
+          </select>
+        </label>
+        <label class="adm-label">
+          Eyebrow (Subtítulo Superior)
+          <input type="text" name="eyebrow" class="adm-input" placeholder="Ex.: Luxury lighting · Sydney" />
+        </label>
+        <label class="adm-label">
+          Título Principal *
+          <input type="text" name="title" class="adm-input" required placeholder="Ex.: We don't sell light. We sculpt it." />
+        </label>
+        <label class="adm-label">
+          Texto de Apoio
+          <textarea name="subtitle" rows="2" class="adm-textarea"></textarea>
+        </label>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <label class="adm-label">
+            URL da Imagem
+            <input type="text" name="image_url" value="/img/living.jpg" class="adm-input" />
+          </label>
+          <label class="adm-label">
+            Texto do Botão (CTA)
+            <input type="text" name="cta_label" value="Explore the collection" class="adm-input" />
+          </label>
+        </div>
+        <label class="adm-label">
+          Link de Destino do Botão
+          <input type="text" name="cta_href" value="/produtos" class="adm-input" />
+        </label>
+        <button type="submit" class="adm-btn adm-btn-primary">Salvar Banner</button>
+      </form>
+    </div>
+  </div>
+</AdminLayout>

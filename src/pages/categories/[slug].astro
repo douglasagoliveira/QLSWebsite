@@ -1,0 +1,142 @@
+---
+import Base from '../../layouts/Base.astro';
+import ProductCard from '../../components/ProductCard.astro';
+import {
+  getCategories,
+  getCategoryById,
+  getCategoryBySlug,
+  loadDb,
+  queryProducts,
+} from '../../lib/db/store';
+import { buildBreadcrumbSchema, buildCategoryCollectionSchema } from '../../lib/seo/jsonld';
+
+const slug = Astro.params.slug || '';
+const category = getCategoryBySlug(slug, false);
+
+if (!category) {
+  const { redirects } = loadDb();
+  const hit = redirects.find((r) => r.is_active && r.from_path === `/categories/${slug}`);
+  if (hit) {
+    return Astro.redirect(hit.to_path, hit.status_code as 301 | 302);
+  }
+  Astro.response.status = 404;
+}
+
+const { settings } = loadDb();
+const allCategories = getCategories({ includeInactive: false });
+const catMap = new Map(allCategories.map((c) => [c.id, c.name]));
+const parentCategory = category?.parent_id ? getCategoryById(category.parent_id) : null;
+const childCategories = category
+  ? allCategories.filter((c) => c.parent_id === category.id)
+  : [];
+
+const { items: categoryProducts } = category
+  ? queryProducts({
+      categoryId: category.id,
+      role: 'public',
+      pageSize: 200,
+    })
+  : { items: [] };
+
+const schemas = category
+  ? [
+      buildCategoryCollectionSchema(category, categoryProducts, settings),
+      buildBreadcrumbSchema(
+        [
+          { name: 'Home', url: '/' },
+          { name: 'Collection', url: '/produtos' },
+          ...(parentCategory ? [{ name: parentCategory.name, url: `/categories/${parentCategory.slug}` }] : []),
+          { name: category.name, url: `/categories/${category.slug}` },
+        ],
+        settings.seo_defaults.site_url
+      ),
+    ]
+  : [];
+---
+{!category ? (
+  <Base title="Category not found (404) | QLS" noindex={true}>
+    <section class="page-hero" style="padding: 7rem 0;">
+      <div class="wrap">
+        <p class="eyebrow">404 — Category Not Found</p>
+        <h1 class="display">This category does not exist.</h1>
+        <p class="lead">Return to the main QLS collection to browse our products.</p>
+        <div class="cta" style="margin-top: 2rem;">
+          <a class="btn btn-light" href="/produtos">Explore collection</a>
+        </div>
+      </div>
+    </section>
+  </Base>
+) : (
+  <Base
+    title={category.seo_title || `${category.name} | QLS — Quantum Lighting Solutions`}
+    description={category.seo_description || category.description || ''}
+    canonicalUrl={category.canonical_url || `/categories/${category.slug}`}
+    noindex={category.noindex}
+    nofollow={category.nofollow}
+    ogTitle={category.og_title || category.seo_title || category.name}
+    ogDescription={category.og_description || category.seo_description || category.description}
+    ogImage={category.og_image_url || category.image_url}
+    twitterCard={category.twitter_card}
+    keywords={category.seo_keywords}
+    jsonLd={schemas}
+  >
+    <section class="page-hero">
+      <div class="wrap">
+        <nav aria-label="Breadcrumb" class="small muted" style="margin-bottom: 1rem;">
+          <a href="/">Home</a> · <a href="/produtos">Collection</a>
+          {parentCategory && (
+            <> · <a href={`/categories/${parentCategory.slug}`} style="color: var(--glow);">{parentCategory.name}</a></>
+          )}
+          · <span>{category.name}</span>
+        </nav>
+        <p class="eyebrow">{parentCategory ? `${parentCategory.name} Series` : 'Collection Category'}</p>
+        <h1 class="display">{category.name}</h1>
+        {category.description && <p class="lead">{category.description}</p>}
+
+        {childCategories.length > 0 && (
+          <div class="filters" style="margin-top: 1.75rem;" aria-label="Subcategories">
+            {childCategories.map((sub) => (
+              <a href={`/categories/${sub.slug}`} class="btn" style="padding: 0.45rem 0.95rem; font-size: 0.84rem;">
+                {sub.name}
+              </a>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+
+    <section class="catalog">
+      <div class="wrap">
+        <p class="muted small count">{categoryProducts.length} products in {category.name}</p>
+        {categoryProducts.length === 0 ? (
+          <p class="empty muted">
+            New products in this category are currently being prepared. <a href="/#orcamento" style="color: var(--glow); text-decoration: underline;">Contact our engineering team</a> for bespoke specifications.
+          </p>
+        ) : (
+          <ul class="grid">
+            {categoryProducts.map((p) => (
+              <ProductCard
+                product={p}
+                categoryName={p.primary_category_id ? catMap.get(p.primary_category_id) || category.name : category.name}
+                showDetails={true}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="wrap">
+        <div>
+          <p class="eyebrow">Need a custom specification?</p>
+          <h2 class="h2">We size it up for your project.</h2>
+        </div>
+        <div class="band-actions">
+          <button class="btn" data-open-list>View my list <span class="badge" data-count>0</span></button>
+          <a class="btn btn-light" href="/#orcamento">Request a quote</a>
+        </div>
+      </div>
+    </section>
+  </Base>
+)}

@@ -1,0 +1,77 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { loadDb } from '../../lib/db/store';
+
+const db = loadDb();
+const entityFilter = Astro.url.searchParams.get('entity') || '';
+const q = (Astro.url.searchParams.get('q') || '').trim().toLowerCase();
+
+const logs = db.audit_log.filter((l) => {
+  if (entityFilter && l.entity_type !== entityFilter) return false;
+  if (q) {
+    const text = `${l.action} ${l.summary} ${l.actor_email} ${l.entity_id || ''}`.toLowerCase();
+    if (!text.includes(q)) return false;
+  }
+  return true;
+});
+---
+<AdminLayout title="Histórico de Alterações & Logs de Auditoria" activeNav="activity">
+  <div class="adm-card" style="margin-bottom: 1.5rem;">
+    <form method="GET" style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end;">
+      <label class="adm-label" style="flex: 1; min-width: 220px;">
+        Buscar por ação, SKU, usuário ou resumo
+        <input type="search" name="q" value={q} class="adm-input" placeholder="Ex.: NA-S1220, PRODUCT_UPDATE, admin..." />
+      </label>
+      <label class="adm-label" style="width: 200px;">
+        Entidade
+        <select name="entity" class="adm-select">
+          <option value="">Todas as entidades</option>
+          <option value="product" selected={entityFilter === 'product'}>Produtos</option>
+          <option value="category" selected={entityFilter === 'category'}>Categorias</option>
+          <option value="attribute" selected={entityFilter === 'attribute'}>Atributos</option>
+          <option value="import" selected={entityFilter === 'import'}>Importações</option>
+          <option value="user" selected={entityFilter === 'user'}>Usuários</option>
+          <option value="auth" selected={entityFilter === 'auth'}>Autenticação</option>
+        </select>
+      </label>
+      <button type="submit" class="adm-btn adm-btn-primary">Filtrar Logs</button>
+      <a href="/admin/activity" class="adm-btn">Limpar</a>
+    </form>
+  </div>
+
+  <div class="adm-card">
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr>
+            <th>Data / Hora</th>
+            <th>Usuário</th>
+            <th>Ação</th>
+            <th>Entidade</th>
+            <th>Resumo & Campos Alterados</th>
+          </tr>
+        </thead>
+        <tbody>
+          {logs.map((log) => (
+            <tr>
+              <td style="font-size: 0.8rem; color: var(--adm-muted); white-space: nowrap;">
+                {new Date(log.created_at).toLocaleString('pt-BR')}
+              </td>
+              <td style="font-size: 0.84rem;">{log.actor_email}</td>
+              <td><span class="adm-badge adm-badge-archived">{log.action}</span></td>
+              <td style="font-size: 0.82rem;">{log.entity_type} {log.entity_id ? `#${log.entity_id}` : ''}</td>
+              <td>
+                <div style="font-size: 0.88rem;">{log.summary}</div>
+                {log.changed_fields && log.changed_fields.length > 0 && (
+                  <div style="font-size: 0.76rem; color: var(--adm-gold); margin-top: 0.2rem;">
+                    Campos alterados: {log.changed_fields.join(', ')}
+                  </div>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</AdminLayout>

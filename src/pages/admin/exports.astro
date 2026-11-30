@@ -1,0 +1,71 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { getCategories } from '../../lib/db/store';
+
+const session = (Astro.locals as any).user;
+const categories = getCategories({ includeInactive: true });
+---
+<AdminLayout title="Exportação do Catálogo (CSV / XLSX)" activeNav="exports">
+  <div class="adm-grid-2">
+    <div class="adm-card">
+      <h2 style="font-size: 1.1rem; margin-bottom: 0.5rem;">Exportar Produtos para Planilha</h2>
+      <p style="font-size: 0.85rem; color: var(--adm-muted); margin-bottom: 1.25rem;">
+        Exporte o catálogo completo ou filtrado em formato <strong>Excel (.xlsx)</strong> ou <strong>CSV (.csv)</strong> compatível com reimportação direta em massa.
+      </p>
+
+      <form method="GET" action="/api/admin/export" style="display: flex; flex-direction: column; gap: 1rem;">
+        <label class="adm-label">
+          Formato do Arquivo
+          <select name="format" class="adm-select">
+            <option value="xlsx">Excel (.xlsx — Planilha Formatada)</option>
+            <option value="csv">CSV (.csv — Valores Separados por Vírgula UTF-8)</option>
+          </select>
+        </label>
+
+        <label class="adm-label">
+          Filtrar por Status
+          <select name="status" class="adm-select">
+            <option value="all">Todos os produtos ativos (Publicados + Rascunhos + Arquivados)</option>
+            <option value="published">Somente produtos Publicados</option>
+            <option value="draft">Somente produtos em Rascunho</option>
+            <option value="archived">Somente produtos Arquivados</option>
+          </select>
+        </label>
+
+        <label class="adm-label">
+          Filtrar por Categoria Principal
+          <select name="category" class="adm-select">
+            <option value="">Todas as categorias</option>
+            {categories.map((c) => (
+              <option value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </label>
+
+        {session?.role === 'admin' && (
+          <label style="display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; background: var(--adm-bg); border-radius: 10px; cursor: pointer;">
+            <input type="checkbox" name="include_cost" value="1" />
+            <strong style="color: var(--adm-gold);">🔒 Incluir coluna de Preço de Custo (Exclusivo Admin)</strong>
+          </label>
+        )}
+
+        <button type="submit" class="adm-btn adm-btn-primary">⬇ Gerar e Baixar Planilha</button>
+      </form>
+    </div>
+
+    <div class="adm-card">
+      <h2 style="font-size: 1.1rem; margin-bottom: 0.75rem;">Segurança e Compatibilidade</h2>
+      <ul style="font-size: 0.86rem; color: var(--adm-muted); display: flex; flex-direction: column; gap: 0.75rem; padding-left: 1.2rem;">
+        <li>
+          <strong>Round-trip garantido:</strong> A planilha exportada utiliza exatamente os mesmos cabeçalhos do módulo de importação. Você pode exportar, atualizar preços/estoques/SEO no Excel e reimportar no modo <em>Upsert</em>.
+        </li>
+        <li>
+          <strong>Proteção contra CSV Formula Injection:</strong> Qualquer célula iniciada por caracteres executáveis (<code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>) é automaticamente neutralizada.
+        </li>
+        <li>
+          <strong>Controle de Permissões e Auditoria:</strong> A coluna <code>cost_price</code> nunca é exportada para usuários com perfil Editor ou Viewer, e toda exportação fica registrada nos Logs de Auditoria.
+        </li>
+      </ul>
+    </div>
+  </div>
+</AdminLayout>

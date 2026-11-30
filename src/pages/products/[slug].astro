@@ -1,0 +1,332 @@
+---
+import Base from '../../layouts/Base.astro';
+import ProductCard from '../../components/ProductCard.astro';
+import {
+  getAttributes,
+  getCategories,
+  getCategoryById,
+  getProductBySlug,
+  loadDb,
+  queryProducts,
+} from '../../lib/db/store';
+import { buildBreadcrumbSchema, buildProductSchema } from '../../lib/seo/jsonld';
+
+const slug = Astro.params.slug || '';
+const product = getProductBySlug(slug, 'public');
+
+if (!product) {
+  const { redirects } = loadDb();
+  const hit = redirects.find((r) => r.is_active && r.from_path === `/products/${slug}`);
+  if (hit) {
+    return Astro.redirect(hit.to_path, hit.status_code as 301 | 302);
+  }
+  Astro.response.status = 404;
+}
+
+const { settings } = loadDb();
+const category = product?.primary_category_id ? getCategoryById(product.primary_category_id) : null;
+const allCategories = getCategories();
+const catMap = new Map(allCategories.map((c) => [c.id, c.name]));
+const attributes = getAttributes();
+const attrMap = new Map(attributes.map((a) => [a.key, a]));
+
+const relatedResult = product
+  ? queryProducts({
+      categoryId: product.primary_category_id || undefined,
+      role: 'public',
+      pageSize: 4,
+    })
+  : { items: [] };
+const relatedProducts = relatedResult.items.filter((p) => p.id !== product?.id).slice(0, 3);
+
+const schemas = product
+  ? [
+      buildProductSchema(product, category, settings),
+      buildBreadcrumbSchema(
+        [
+          { name: 'Home', url: '/' },
+          { name: 'Collection', url: '/produtos' },
+          ...(category ? [{ name: category.name, url: `/categories/${category.slug}` }] : []),
+          { name: product.name, url: `/products/${product.slug}` },
+        ],
+        settings.seo_defaults.site_url
+      ),
+    ]
+  : [];
+
+const priceLabel = !product || product.price_on_request || product.price == null
+  ? 'Price on request'
+  : product.sale_price != null
+    ? `${product.currency} ${product.sale_price.toFixed(2)}`
+    : `${product.currency} ${product.price.toFixed(2)}`;
+---
+{!product ? (
+  <Base title="Product not found (404) | QLS" noindex={true}>
+    <section class="page-hero" style="padding: 7rem 0;">
+      <div class="wrap">
+        <p class="eyebrow">404 — Product Not Found</p>
+        <h1 class="display">This product is not available.</h1>
+        <p class="lead">Explore our active collection or request a bespoke lighting specification.</p>
+        <div class="cta" style="margin-top: 2rem;">
+          <a class="btn btn-light" href="/produtos">Explore collection</a>
+        </div>
+      </div>
+    </section>
+  </Base>
+) : (
+  <Base
+    title={product.seo_title || `${product.name} | QLS — Quantum Lighting Solutions`}
+    description={product.seo_description || product.short_description || ''}
+    canonicalUrl={product.canonical_url || `/products/${product.slug}`}
+    noindex={product.noindex}
+    nofollow={product.nofollow}
+    ogTitle={product.og_title || product.seo_title || product.name}
+    ogDescription={product.og_description || product.seo_description || product.short_description}
+    ogImage={product.og_image_url || product.featured_image_url}
+    ogType="product"
+    twitterCard={product.twitter_card}
+    keywords={product.seo_keywords}
+    jsonLd={schemas}
+  >
+    <section class="page-hero" style="padding-bottom: 2.5rem;">
+      <div class="wrap">
+        <nav aria-label="Breadcrumb" class="small muted" style="margin-bottom: 1rem;">
+          <a href="/">Home</a> · <a href="/produtos">Collection</a>
+          {category && (
+            <> · <a href={`/categories/${category.slug}`} style="color: var(--glow);">{category.name}</a></>
+          )}
+          · <span>{product.name}</span>
+        </nav>
+        <p class="eyebrow">{product.subtitle || category?.name || 'Architectural Collection'} · SKU: {product.sku}</p>
+        <h1 class="display">{product.name}</h1>
+        <p class="lead">{product.short_description}</p>
+      </div>
+    </section>
+
+    <section class="section" style="padding-top: 1rem;">
+      <div class="wrap two-col" style="align-items: start;">
+        <div>
+          <div class="thumb" data-carousel style="border-radius: 24px; border: 1px solid var(--line);">
+            <div class="carousel-slides">
+              <img
+                src={product.featured_image_url || '/img/products/qls-seamless-cob-led-strip-light.jpg'}
+                alt={product.featured_image_alt || product.name}
+                class="slide-img slide-product active"
+                fetchpriority="high"
+              />
+              {product.application_image_url && (
+                <img
+                  src={product.application_image_url}
+                  alt={product.application_image_alt || `${product.name} application`}
+                  style={`object-position:${product.application_focal_pos || '50% 50%'}`}
+                  class="slide-img slide-ambient"
+                  loading="lazy"
+                />
+              )}
+            </div>
+            <span class="tag">{product.tags?.[0] || category?.name || 'QLS'}</span>
+            <span class="thumb-badge">Product</span>
+            <div class="carousel-indicators" aria-label="Image gallery indicators">
+              <button type="button" class="dot active" aria-label="View product"></button>
+              <button type="button" class="dot" aria-label="View room space"></button>
+            </div>
+          </div>
+
+          {product.images && product.images.length > 2 && (
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 0.75rem; margin-top: 1rem;">
+              {product.images.map((img) => (
+                <figure style="border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #161616;">
+                  <img src={img.url} alt={img.alt} style="width: 100%; aspect-ratio: 1; object-fit: cover;" loading="lazy" />
+                </figure>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+          <ul class="specs">
+            {(product.highlights || []).map((s) => <li>{s}</li>)}
+          </ul>
+
+          <div class="muted" style="line-height: 1.75; display: flex; flex-direction: column; gap: 0.85rem;" set:html={product.description || `<p>${product.short_description || ''}</p>`} />
+
+          {product.applications && (
+            <div style="padding: 1rem 1.25rem; border-radius: 16px; border: 1px solid var(--line); background: var(--ink-2);">
+              <strong style="color: var(--glow); font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.12em;">Recommended Applications</strong>
+              <p class="small" style="margin-top: 0.25rem;">{product.applications}</p>
+            </div>
+          )}
+
+          <div style="padding: 1.4rem; border: 1px solid var(--line); border-radius: 20px; background: var(--ink-2); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem;">
+            <div>
+              <div class="small muted">Project Specification</div>
+              <div style="font-size: 1.35rem; font-weight: 600;">{priceLabel}</div>
+              {product.lead_time_days && (
+                <div class="small muted">Dispatch lead time: ~{product.lead_time_days} business days</div>
+              )}
+            </div>
+            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+              <button class="btn add" data-add data-id={product.sku} data-name={product.name}>
+                Add to quote
+              </button>
+              <a class="btn btn-light" href="/#orcamento">Request quote</a>
+            </div>
+          </div>
+
+          {(product.datasheet_url || (product.files && product.files.length > 0)) && (
+            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+              {product.datasheet_url && (
+                <a href={product.datasheet_url} target="_blank" class="btn">⬇ Download Datasheet (PDF)</a>
+              )}
+              {(product.files || []).map((f) => (
+                <a href={f.url} target="_blank" class="btn">⬇ {f.title}</a>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+
+    <section class="section" style="border-top: 1px solid var(--line);">
+      <div class="wrap">
+        <p class="eyebrow">Engineering & Photometrics</p>
+        <h2 class="h2" style="margin-bottom: 1.75rem;">Technical specifications</h2>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem;">
+          <div style="padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 16px; background: var(--ink-2);">
+            <div class="small muted">SKU / Model</div>
+            <strong>{product.sku}</strong>
+          </div>
+          {product.specs?.voltage && (
+            <div style="padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 16px; background: var(--ink-2);">
+              <div class="small muted">Input Voltage</div>
+              <strong>{product.specs.voltage}</strong>
+            </div>
+          )}
+          {product.specs?.watts_per_m && (
+            <div style="padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 16px; background: var(--ink-2);">
+              <div class="small muted">Power Consumption</div>
+              <strong>{product.specs.watts_per_m} W/{product.unit === 'm' ? 'm' : 'unit'}</strong>
+            </div>
+          )}
+          {product.specs?.lumens_per_m && (
+            <div style="padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 16px; background: var(--ink-2);">
+              <div class="small muted">Luminous Flux</div>
+              <strong>{product.specs.lumens_per_m} lm/{product.unit === 'm' ? 'm' : 'unit'}</strong>
+            </div>
+          )}
+          {(product.specs?.cct_min || product.specs?.cct_max) && (
+            <div style="padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 16px; background: var(--ink-2);">
+              <div class="small muted">Colour Temperature (CCT)</div>
+              <strong>{product.specs.cct_min}K – {product.specs.cct_max}K</strong>
+            </div>
+          )}
+          {product.specs?.cri && (
+            <div style="padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 16px; background: var(--ink-2);">
+              <div class="small muted">Colour Rendering Index</div>
+              <strong>CRI ≥{product.specs.cri}</strong>
+            </div>
+          )}
+          {product.specs?.ip_rating && (
+            <div style="padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 16px; background: var(--ink-2);">
+              <div class="small muted">Ingress Protection</div>
+              <strong>{product.specs.ip_rating}</strong>
+            </div>
+          )}
+          {product.specs?.material && (
+            <div style="padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 16px; background: var(--ink-2);">
+              <div class="small muted">Material & Finish</div>
+              <strong>{product.specs.material} {product.specs.finish ? `(${product.specs.finish})` : ''}</strong>
+            </div>
+          )}
+          {product.specs?.warranty_years && (
+            <div style="padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 16px; background: var(--ink-2);">
+              <div class="small muted">Manufacturer Warranty</div>
+              <strong>{product.specs.warranty_years} Years ({product.specs.lifespan_hours || 50000} hrs)</strong>
+            </div>
+          )}
+          {Object.entries(product.specs?.extra || {}).map(([k, val]) => {
+            const def = attrMap.get(k);
+            const label = def ? def.label : k.replace(/_/g, ' ');
+            return (
+              <div style="padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 16px; background: var(--ink-2);">
+                <div class="small muted" style="text-transform: capitalize;">{label}</div>
+                <strong>{String(val)}</strong>
+              </div>
+            );
+          })}
+        </div>
+
+        {product.specs?.compliance_notes && (
+          <div style="margin-top: 1.5rem; padding: 1.15rem 1.4rem; border: 1px solid var(--line); border-radius: 16px; background: rgba(217, 178, 119, 0.06);">
+            <strong style="color: var(--glow); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.12em;">
+              Australian & New Zealand Compliance ({(product.specs.certifications || ['RCM']).join(' · ')})
+            </strong>
+            <p class="small muted" style="margin-top: 0.35rem;">{product.specs.compliance_notes}</p>
+          </div>
+        )}
+      </div>
+    </section>
+
+    {product.variants && product.variants.length > 0 && (
+      <section class="section" style="border-top: 1px solid var(--line);">
+        <div class="wrap">
+          <p class="eyebrow">Configurations</p>
+          <h2 class="h2" style="margin-bottom: 1.5rem;">Available variations ({product.variants.length})</h2>
+          <div style="overflow-x: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--ink-2);">
+            <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem;">
+              <thead>
+                <tr style="border-bottom: 1px solid var(--line); text-align: left; color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.1em;">
+                  <th style="padding: 0.9rem 1.1rem;">Variant SKU</th>
+                  <th style="padding: 0.9rem 1.1rem;">Specifications & Options</th>
+                  <th style="padding: 0.9rem 1.1rem; text-align: right;">Quote</th>
+                </tr>
+              </thead>
+              <tbody>
+                {product.variants.map((v) => (
+                  <tr style="border-bottom: 1px solid var(--line);">
+                    <td style="padding: 0.9rem 1.1rem; font-weight: 600; white-space: nowrap;"><code>{v.sku}</code></td>
+                    <td style="padding: 0.9rem 1.1rem; color: var(--muted);">
+                      {Object.entries(v.options || {})
+                        .map(([k, val]) => `${k}: ${val}`)
+                        .join(' · ')}
+                    </td>
+                    <td style="padding: 0.9rem 1.1rem; text-align: right;">
+                      <button
+                        class="btn add"
+                        style="padding: 0.45rem 0.9rem; font-size: 0.82rem;"
+                        data-add
+                        data-id={v.sku}
+                        data-name={`${product.name} (${v.sku})`}
+                      >
+                        Add to quote
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    )}
+
+    {relatedProducts.length > 0 && (
+      <section class="section" style="border-top: 1px solid var(--line);">
+        <div class="wrap">
+          <p class="eyebrow">Complete the space</p>
+          <h2 class="h2" style="margin-bottom: 1.75rem;">Related products</h2>
+          <ul class="grid">
+            {relatedProducts.map((rp) => (
+              <ProductCard
+                product={rp}
+                categoryName={rp.primary_category_id ? catMap.get(rp.primary_category_id) || 'Collection' : 'Collection'}
+                showDetails={false}
+              />
+            ))}
+          </ul>
+        </div>
+      </section>
+    )}
+  </Base>
+)}
